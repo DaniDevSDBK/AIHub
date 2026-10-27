@@ -453,9 +453,9 @@ pub fn marketplace_use_command(args: &[String]) -> ExitCode {
 }
 
 pub fn publish_command(args: &[String]) -> ExitCode {
-    let usage = "Usage: aihub publish [marketplace] <skill|agent> <name> [--provider <name>]";
+    let usage = "Usage: aihub publish [marketplace] <skill|agent|hook> <name> [--provider <name>]";
     let (marketplace_name, type_position) = match args.get(2).map(String::as_str) {
-        Some("skill" | "agent") => (None, 2),
+        Some("skill" | "agent" | "hook") => (None, 2),
         Some(_) => (args.get(2).map(String::as_str), 3),
         None => {
             eprintln!("{usage}");
@@ -548,6 +548,22 @@ pub fn install_command(args: &[String]) -> ExitCode {
     match commands::install::install(item_type, name, provider_name, marketplace_name) {
         Ok(destination) => {
             println!("Installed at: {}", destination.display());
+            if item_type == "hook" {
+                let is_codex = provider_name
+                    .map(|name| name == "codex")
+                    .unwrap_or_else(|| {
+                        commands::provider::load().is_ok_and(|provider| provider.name == "codex")
+                    });
+                let settings_file = if is_codex {
+                    "hooks.json"
+                } else {
+                    "settings.json"
+                };
+                println!(
+                    "Review {}/hooks.json and register its events in the provider's {settings_file} to activate the hook.",
+                    destination.display()
+                );
+            }
             ExitCode::SUCCESS
         }
         Err(error) => {
@@ -774,7 +790,7 @@ pub fn provider_show_command(args: &[String]) -> ExitCode {
                 provider_path.display()
             );
             if items.is_empty() {
-                println!("No publishable skills or agents found.");
+                println!("No publishable resources found.");
             } else {
                 for (kind, name) in items {
                     println!("  {kind}: {name}");

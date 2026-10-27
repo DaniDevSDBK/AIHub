@@ -52,7 +52,7 @@ pub fn show() {
         yellow("validate (val)")
     );
     println!(
-        "  {} [marketplace] <skill|agent> <name> [--provider <name>]",
+        "  {} [marketplace] <skill|agent|hook> <name> [--provider <name>]",
         yellow("mkt-publish (publish, pub)")
     );
     println!(
@@ -97,7 +97,10 @@ pub fn show() {
     println!("  -V, --version      Show version");
     println!();
     println!("Providers: claude, codex");
-    println!("Mapped resources: Claude skills and agents; Codex skills");
+    println!("Mapped resources: Claude and Codex skills, agents, and hook bundles");
+    println!(
+        "Hooks are installed as files; review and register them in provider settings to activate."
+    );
     println!("Publishing to a connected marketplace commits and pushes automatically.");
     println!("Run publish, discover, and install from a marketplace root containing .aihub.");
 }

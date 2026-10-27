@@ -104,12 +104,21 @@ fn validate_package(package_path: &Path, expected_kind: &str) -> io::Result<()> 
     }
     let install_path = install::manifest_value(&manifest, "install_path")?;
     let relative_path = safe_relative_path(&install_path)?;
-    validate_install_mapping(&package.kind, &package.name, &relative_path)?;
+    validate_install_mapping(
+        &package.kind,
+        &package.name,
+        &relative_path,
+        &package.source_provider,
+    )?;
     let source_type = install::manifest_value(&manifest, "source_type")?;
     if source_type != "directory" && source_type != "file" {
         return Err(invalid_package("source_type must be 'directory' or 'file'"));
     }
-    validate_content(&package_path.join("content"), &source_type)
+    let content_path = package_path.join("content");
+    if package.kind == "hook" {
+        publish::validate_hook_bundle(&content_path)?;
+    }
+    validate_content(&content_path, &source_type)
 }
 
 fn validate_content(content: &Path, source_type: &str) -> io::Result<()> {
@@ -167,14 +176,25 @@ fn safe_relative_path(value: &str) -> io::Result<PathBuf> {
     Ok(path.to_path_buf())
 }
 
-fn validate_install_mapping(kind: &str, name: &str, path: &Path) -> io::Result<()> {
+fn validate_install_mapping(
+    kind: &str,
+    name: &str,
+    path: &Path,
+    source_provider: &str,
+) -> io::Result<()> {
     let expected = Path::new("skills").join(name);
     let valid = match kind {
         "skill" => path == expected,
-        "agent" => path
-            .components()
-            .next()
-            .is_some_and(|component| component.as_os_str() == "agents"),
+        "agent" if source_provider == "claude" => {
+            path.components()
+                .next()
+                .is_some_and(|component| component.as_os_str() == "agents")
+                && path.extension().and_then(|extension| extension.to_str()) == Some("md")
+        }
+        "agent" if source_provider == "codex" => {
+            path == Path::new("agents").join(format!("{name}.toml"))
+        }
+        "hook" => path == Path::new("hooks").join(name),
         _ => false,
     };
     if !valid {

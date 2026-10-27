@@ -2,16 +2,38 @@
 
 AIHub is an early-stage command-line tool for packaging AI resources in a marketplace and installing compatible packages into a configured provider directory. It is currently a local-first tool: your marketplace files stay on your computer unless you connect the marketplace to a remote repository.
 
-> **Early development:** command names and package formats may change. Skills are the most complete resource type. Plugin and hook folders are scaffolded, but provider mappings for them are not implemented yet.
+> **Early development:** command names and package formats may change. Plugins are scaffolded but are not yet publishable or installable. Hook packages copy their files into the provider directory; you must review and register their configuration yourself before the provider activates them.
 
 ## What works today
 
 | Provider | Publish | Discover and install |
 | --- | --- | --- |
-| Claude | Skills and agents | Skills and agents |
-| Codex | Skills | Skills |
+| Claude | Skills, agents, and hook bundles | Skills, agents, and hook bundles |
+| Codex | Skills, agents, and hook bundles | Skills, agents, and hook bundles |
 
-Plugins and hooks are not currently publishable or installable. Claude agents are Markdown files under `.claude/agents`; AIHub uses the agent name in frontmatter when available.
+Claude agents are Markdown files under `.claude/agents`; AIHub uses the `name` in frontmatter when available. Codex agents are TOML files directly under `.codex/agents`, and AIHub uses each filename without `.toml` as its name. Agents can only be installed back into the provider format they were published from.
+
+A hook bundle is a directory under `<provider-root>/hooks/<name>` containing a `hooks.json` file and any scripts or supporting files it needs. The JSON file must have a top-level `hooks` object. Claude hook entries are registered in `.claude/settings.json`; Codex hook entries are registered in `.codex/hooks.json`. AIHub copies the bundle but does not merge or activate hooks automatically. Review the commands and scripts before registering them because providers may run hooks during normal use.
+
+For example, a Claude hook named `format-on-edit` can be packaged from `.claude/hooks/format-on-edit/`, with `hooks.json` and its script in that directory:
+
+```text
+.claude/
+  hooks/
+    format-on-edit/
+      hooks.json
+      format.py
+```
+
+From a marketplace root, publish and install it with:
+
+```text
+aihub mkt-publish hook format-on-edit --provider claude
+aihub discover hook --provider claude
+aihub install hook format-on-edit --provider claude
+```
+
+Then review the installed `hooks.json`, update any script paths to the installed files, and merge its event entries into `.claude/settings.json`. For Codex, merge the event entries into `.codex/hooks.json` instead. AIHub does not overwrite either settings file.
 
 ## Install
 
@@ -207,9 +229,9 @@ aihub mkt-list                List registered marketplaces
 aihub mkt-clear               Unregister all marketplaces
 aihub mkt-use <name>          Select the preferred marketplace
 aihub validate [path]         Check marketplace and package structure
-aihub mkt-publish [marketplace] <skill|agent> <name> [--provider <name>]
+aihub mkt-publish [marketplace] <skill|agent|hook> <name> [--provider <name>]
 aihub discover [marketplace] [type] [--provider <name>]
-aihub install [marketplace] <skill|agent> <name> [--provider <name>]
+aihub install [marketplace] <skill|agent|hook> <name> [--provider <name>]
 aihub set-provider <name> <path>
 aihub provider-list
 aihub provider-show [name]    List resources available to publish
@@ -218,7 +240,7 @@ aihub provider-clear [name]
 aihub uninstall               Run the Windows installer uninstaller
 ```
 
-Supported discovery type filters are `agent`, `skill`, `plugin`, and `hook`. At present, only Claude skills/agents and Codex skills have provider mappings. Use quotes around paths containing spaces.
+Supported discovery type filters are `agent`, `skill`, `plugin`, and `hook`. Claude and Codex skills, agents, and hook bundles have provider mappings. Hooks are copied as files and require manual registration in provider settings. Use quotes around paths containing spaces.
 
 ### Short aliases
 
@@ -248,11 +270,11 @@ Supported discovery type filters are `agent`, `skill`, `plugin`, and `hook`. At 
 - **Provider path not found:** `set-provider` requires an existing directory. Create the provider directory first, then configure it.
 - **Marketplace not found:** run `aihub mkt-list`, use `aihub mkt-use <name>`, or run the command from the marketplace root containing `.aihub`.
 - **GitHub repository creation fails:** check that Git and GitHub CLI are installed, run `gh auth status`, and make sure the repository name is not already taken.
-- **Publish cannot find a resource:** use `provider-show` to see publishable resources for the active provider. Currently, Claude skills/agents and Codex skills are supported.
+- **Publish cannot find a resource:** use `provider-show` to see publishable resources for the active provider. Claude agents use their frontmatter name when present; Codex agents use the `.toml` filename. Hook bundles need a valid `hooks.json` file.
 
 ## Current limitations
 
-- Plugins and hooks have marketplace directories, but provider mappings and publish/install support are not implemented.
-- Codex agent publishing and installation are not implemented.
+- Plugin publish/install support is not implemented.
+- Hook event registration is manual; AIHub does not edit provider settings or automatically enable hook code.
 - `uninstall` only works for installations created with the Windows setup installer.
 - There is no automatic `update` command yet. Install a newer setup build or update a source installation manually when a new version is released.

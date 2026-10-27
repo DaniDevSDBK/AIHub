@@ -73,18 +73,18 @@ pub fn install(
             "package provider '{manifest_provider}' is not mapped for '{item_type}'"
         )));
     }
-    if !publish::supports_item(&configured_provider.name, item_type) {
+    if !publish::can_install_item(&manifest_provider, &configured_provider.name, item_type) {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             format!(
-                "'{item_type}' packages cannot be installed for provider '{}'",
-                configured_provider.name
+                "'{item_type}' packages from provider '{manifest_provider}' cannot be installed for provider '{}'",
+                configured_provider.name,
             ),
         ));
     }
 
     let provider_path = fs::canonicalize(&configured_provider.path)?;
-    validate_install_mapping(item_type, name, &relative_install_path)?;
+    validate_install_mapping(item_type, name, &relative_install_path, &manifest_provider)?;
     let provider_root = publish::provider_content_root(&configured_provider.name, &provider_path)?;
     let provider_root = if provider_root.exists() {
         fs::canonicalize(provider_root)?
@@ -103,6 +103,9 @@ pub fn install(
     let content_metadata = fs::symlink_metadata(&package_content)?;
     if !content_metadata.is_dir() || content_metadata.file_type().is_symlink() {
         return Err(invalid_package("content must be a regular directory"));
+    }
+    if item_type == "hook" {
+        publish::validate_hook_bundle(&package_content)?;
     }
 
     match fs::symlink_metadata(&destination) {
@@ -206,14 +209,25 @@ pub(super) fn manifest_value(manifest: &str, key: &str) -> io::Result<String> {
     Ok(value.to_owned())
 }
 
-fn validate_install_mapping(item_type: &str, name: &str, path: &Path) -> io::Result<()> {
+fn validate_install_mapping(
+    item_type: &str,
+    name: &str,
+    path: &Path,
+    source_provider: &str,
+) -> io::Result<()> {
     let expected_skill_path = Path::new("skills").join(name);
     let valid = match item_type {
         "skill" => path == expected_skill_path,
-        "agent" => path
-            .components()
-            .next()
-            .is_some_and(|component| component.as_os_str() == "agents"),
+        "agent" if source_provider == "claude" => {
+            path.components()
+                .next()
+                .is_some_and(|component| component.as_os_str() == "agents")
+                && path.extension().and_then(|extension| extension.to_str()) == Some("md")
+        }
+        "agent" if source_provider == "codex" => {
+            path == Path::new("agents").join(format!("{name}.toml"))
+        }
+        "hook" => path == Path::new("hooks").join(name),
         _ => false,
     };
     if !valid {

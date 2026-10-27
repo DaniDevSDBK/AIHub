@@ -69,14 +69,16 @@ pub fn discover(
                 }
             };
 
-            if !publish::supports_item(&active_provider.name, &package.kind) {
-                continue;
-            }
-            if !publish::supports_item(&package.source_provider, &package.kind) {
+            if !publish::can_install_item(
+                &package.source_provider,
+                &active_provider.name,
+                &package.kind,
+            ) {
                 eprintln!(
-                    "Skipping '{}': provider '{}' is not mapped for '{}'",
+                    "Skipping '{}': provider '{}' is not compatible with '{}' for '{}'",
                     package_path.display(),
                     package.source_provider,
+                    active_provider.name,
                     package.kind
                 );
                 continue;
@@ -149,6 +151,9 @@ pub(super) fn read_package(package_path: &Path, expected_kind: &str) -> io::Resu
     let content_metadata = fs::symlink_metadata(&content_path)?;
     if content_metadata.file_type().is_symlink() || !content_metadata.is_dir() {
         return Err(invalid_package("content is not a regular directory"));
+    }
+    if expected_kind == "hook" {
+        publish::validate_hook_bundle(&content_path)?;
     }
 
     Ok(Package {

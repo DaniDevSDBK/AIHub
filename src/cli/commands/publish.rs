@@ -162,18 +162,18 @@ fn resolve_source(
     let candidate = match (provider_name, item_type) {
         ("claude", "skill") | ("codex", "skill") => content_root.join("skills").join(name),
         ("claude", "agent") => find_agent(&content_root, name)?,
-        ("claude" | "codex", "plugin" | "hook") => {
+        ("codex", "agent") => content_root.join("agents").join(format!("{name}.toml")),
+        ("claude" | "codex", "hook") => {
+            let hook_path = content_root.join("hooks").join(name);
+            validate_hook_bundle(&hook_path)?;
+            hook_path
+        }
+        ("claude" | "codex", "plugin") => {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 format!(
                     "name-based publishing for {provider_name} {item_type}s is not supported yet"
                 ),
-            ));
-        }
-        ("codex", "agent") => {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "name-based publishing for Codex agents is not supported yet",
             ));
         }
         _ => {
@@ -189,7 +189,7 @@ fn resolve_source(
         Err(error) if error.kind() == io::ErrorKind::NotFound => Err(io::Error::new(
             io::ErrorKind::NotFound,
             format!(
-                "Claude {item_type} '{name}' was not found at '{}'",
+                "{provider_name} {item_type} '{name}' was not found at '{}'",
                 candidate.display()
             ),
         )),
@@ -200,8 +200,18 @@ fn resolve_source(
 pub(super) fn supports_item(provider_name: &str, item_type: &str) -> bool {
     matches!(
         (provider_name, item_type),
-        ("claude", "skill") | ("claude", "agent") | ("codex", "skill")
+        ("claude" | "codex", "skill" | "agent" | "hook")
     )
+}
+
+pub(super) fn can_install_item(
+    source_provider: &str,
+    target_provider: &str,
+    item_type: &str,
+) -> bool {
+    supports_item(source_provider, item_type)
+        && supports_item(target_provider, item_type)
+        && (item_type == "skill" || source_provider == target_provider)
 }
 
 pub(crate) fn list_publishable_items(
@@ -219,12 +229,16 @@ pub(crate) fn list_publishable_items(
     let mut items = Vec::new();
     collect_skill_names(&content_root.join("skills"), &mut items)?;
 
-    if provider_name == "claude" {
-        let agents_path = content_root.join("agents");
-        if agents_path.is_dir() {
+    let agents_path = content_root.join("agents");
+    if agents_path.is_dir() {
+        if provider_name == "claude" {
             collect_agent_names(&agents_path, &mut items)?;
+        } else {
+            collect_codex_agent_names(&agents_path, &mut items)?;
         }
     }
+
+    collect_hook_names(&content_root.join("hooks"), &mut items)?;
 
     items.sort_by(|left, right| left.0.cmp(&right.0).then_with(|| left.1.cmp(&right.1)));
     Ok(items)
@@ -266,6 +280,81 @@ fn collect_agent_names(directory: &Path, items: &mut Vec<(String, String)>) -> i
     Ok(())
 }
 
+fn collect_codex_agent_names(
+    directory: &Path,
+    items: &mut Vec<(String, String)>,
+) -> io::Result<()> {
+    for entry in fs::read_dir(directory)? {
+        let entry = entry?;
+        let path = entry.path();
+        let metadata = fs::symlink_metadata(&path)?;
+        if metadata.is_file()
+            && !metadata.file_type().is_symlink()
+            && path.extension().and_then(|extension| extension.to_str()) == Some("toml")
+        {
+            if let Some(name) = path.file_stem().and_then(|name| name.to_str()) {
+                items.push(("agent".to_owned(), name.to_owned()));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn collect_hook_names(directory: &Path, items: &mut Vec<(String, String)>) -> io::Result<()> {
+    if !directory.is_dir() {
+        return Ok(());
+    }
+    for entry in fs::read_dir(directory)? {
+        let entry = entry?;
+        let path = entry.path();
+        let metadata = fs::symlink_metadata(&path)?;
+        if metadata.is_dir()
+            && !metadata.file_type().is_symlink()
+            && validate_hook_bundle(&path).is_ok()
+        {
+            if let Some(name) = path.file_name().and_then(|name| name.to_str()) {
+                items.push(("hook".to_owned(), name.to_owned()));
+            }
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn validate_hook_bundle(path: &Path) -> io::Result<()> {
+    let metadata = fs::symlink_metadata(path)?;
+    if metadata.file_type().is_symlink() || !metadata.is_dir() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "hook bundle must be a regular directory",
+        ));
+    }
+    let config_path = path.join("hooks.json");
+    let config_metadata = fs::symlink_metadata(&config_path)?;
+    if config_metadata.file_type().is_symlink() || !config_metadata.is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "hook bundle must contain a regular hooks.json file",
+        ));
+    }
+    let config: serde_json::Value =
+        serde_json::from_slice(&fs::read(config_path)?).map_err(|error| {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("hook hooks.json is not valid JSON: {error}"),
+            )
+        })?;
+    if !config
+        .get("hooks")
+        .is_some_and(serde_json::Value::is_object)
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "hook hooks.json must contain a 'hooks' object",
+        ));
+    }
+    Ok(())
+}
+
 pub(super) fn is_installed(
     provider_name: &str,
     provider_path: &Path,
@@ -289,6 +378,21 @@ pub(super) fn is_installed(
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
             Err(error) => Err(error),
         },
+        ("codex", "agent") => {
+            match fs::symlink_metadata(content_root.join("agents").join(format!("{name}.toml"))) {
+                Ok(metadata) => Ok(metadata.is_file() && !metadata.file_type().is_symlink()),
+                Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+                Err(error) => Err(error),
+            }
+        }
+        ("claude" | "codex", "hook") => {
+            match fs::symlink_metadata(content_root.join("hooks").join(name)) {
+                Ok(metadata) => Ok(metadata.is_dir()
+                    && validate_hook_bundle(&content_root.join("hooks").join(name)).is_ok()),
+                Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+                Err(error) => Err(error),
+            }
+        }
         _ => Ok(false),
     }
 }
