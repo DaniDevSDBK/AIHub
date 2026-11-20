@@ -1,106 +1,59 @@
-use crate::resources::color::yellow;
-
 pub fn show() {
-    println!("AIHub — package, publish, discover, and install AI resources");
+    println!("AIHub — share AI resources across providers");
     println!();
-    println!("Usage: aihub <command> [options]");
-    println!("Short aliases are shown in parentheses.");
+    println!("Usage: aihub <group> <command> [options]");
     println!();
-    println!("Commands:");
-    println!(
-        "  {} [name] <parent-path> [--repo] [--remote <url>] | <name> <GitHub-profile-url>",
-        yellow("init (i)")
-    );
-    println!(
-        "                                           Create <parent-path>/<name>; also accepts <parent-path> <name>."
-    );
-    println!("                                           --repo initializes a local repository.");
-    println!(
-        "                                           --remote <GitHub-profile> creates a private GitHub repo;"
-    );
-    println!(
-        "                                           --remote <repository-url> connects an existing remote."
-    );
-    println!(
-        "                                           <name> <GitHub-profile-url> creates the folder here and publishes it privately."
-    );
-    println!(
-        "  {} [name]           Show contents of the current or a named marketplace",
-        yellow("mkt-show (marketplace-show, ms)")
-    );
-    println!(
-        "  {} <path-or-url> | <marketplace> <GitHub-profile-url>",
-        yellow("mkt-register (marketplaces-register, mr)")
-    );
-    println!(
-        "                                           A profile URL creates a private repository and publishes the local marketplace."
-    );
-    println!(
-        "  {}                   List your registered marketplaces",
-        yellow("mkt-list (marketplaces-list, ml)")
-    );
-    println!(
-        "  {}                  Unregister all marketplaces (keeps local files)",
-        yellow("mkt-clear (marketplaces-clear)")
-    );
-    println!(
-        "  {} <name>              Set the preferred marketplace",
-        yellow("mkt-use (marketplace-use, mu)")
-    );
-    println!(
-        "  {} [path]                          Check marketplace structure and packages",
-        yellow("validate (val)")
-    );
-    println!(
-        "  {} [marketplace] <skill|agent|hook> <name> [--provider <name>]",
-        yellow("mkt-publish (publish, pub)")
-    );
-    println!(
-        "                                           Package an item, then commit and push if remote-backed"
-    );
-    println!(
-        "  {} [marketplace] [type] [--provider <name>] List compatible installed and available items",
-        yellow("discover (d)")
-    );
-    println!(
-        "  {} [marketplace] <type> <name> [--provider <name>] Install a marketplace package",
-        yellow("install (ins)")
-    );
-    println!(
-        "  {} <name> <path>               Add or update a provider and make it active",
-        yellow("set-provider (sp)")
-    );
-    println!(
-        "  {}                         List configured providers",
-        yellow("provider-list (pl)")
-    );
-    println!(
-        "  {} [name]        Clear one or all provider configurations",
-        yellow("provider-clear (pc)")
-    );
-    println!(
-        "  {} [name]       Show resources available to publish",
-        yellow("provider-show (ps)")
-    );
-    println!(
-        "  {} <name>                   Change the active provider",
-        yellow("provider-use (pu)")
-    );
-    println!(
-        "  {}                         Run the installed Windows uninstaller",
-        yellow("uninstall (un)")
-    );
+    println!("Marketplace:  aihub mkt <init|list|show|register|use|clear>");
+    println!("              aihub mkt <publish|discover|install|validate>");
+    println!("Provider:     aihub provider <set|list|show|use|clear>");
+    println!("AIHub CLI:    aihub self <version|uninstall>");
+    println!("              aihub help");
     println!();
-    println!("Options:");
-    println!("  --provider <name>  Use a configured provider for this command only");
-    println!("  -h, --help         Show help");
-    println!("  -V, --version      Show version");
+    println!("Quick start:");
+    println!("  aihub provider set claude <path-to-.claude>");
+    println!("  aihub mkt init <name> [--path <parent-folder>]");
+    println!("  aihub mkt publish skill <name>");
+    println!("  aihub mkt discover");
+    println!("  aihub mkt install skill <name>");
     println!();
-    println!("Providers: claude, codex");
-    println!("Mapped resources: Claude and Codex skills, agents, and hook bundles");
     println!(
-        "Hooks are installed as files; review and register them in provider settings to activate."
+        "Run 'aihub <group>' for that group's commands. Existing command names remain supported."
     );
-    println!("Publishing to a connected marketplace commits and pushes automatically.");
-    println!("Run publish, discover, and install from a marketplace root containing .aihub.");
+    println!("Use --provider <name> to override the active provider for one command.");
+    println!("Hooks are copied as files; review them before registering or running them.");
+}
+
+pub fn show_group(group: &str) {
+    match group {
+        "mkt" => {
+            println!("Marketplace commands:");
+            println!("  aihub mkt init <name> [--path <parent-path>] [--repo] [--remote <url>]");
+            println!(
+                "  aihub mkt init <name> <GitHub-profile-url>  Create a private GitHub marketplace"
+            );
+            println!(
+                "  aihub mkt list | show [name] | register <path-or-url> | use <name> | clear"
+            );
+            println!("  aihub mkt publish <skill|agent|hook> <name> [--provider <name>]");
+            println!("  aihub mkt discover [type] [--provider <name>]");
+            println!("  aihub mkt install <type> <name> [--provider <name>]");
+            println!("  Add [marketplace] after the command to override the current marketplace.");
+            println!("  aihub mkt validate [path]");
+            println!(
+                "Publishing commits and pushes automatically when the marketplace has a remote."
+            );
+        }
+        "provider" => {
+            println!("Provider commands:");
+            println!("  aihub provider set <claude|codex> <path>");
+            println!("  aihub provider list | show [name] | use <name> | clear [name]");
+        }
+        "self" => {
+            println!("AIHub CLI commands:");
+            println!("  aihub self version");
+            println!("  aihub self uninstall (Windows installer only)");
+        }
+        _ => {}
+    }
+    println!("Short forms: mkt i, mkt ls, mkt pub, mkt d, mkt ins; provider ls.");
 }

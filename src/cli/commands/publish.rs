@@ -416,8 +416,9 @@ fn claude_content_root(provider_path: &Path) -> PathBuf {
         .file_name()
         .and_then(|name| name.to_str())
         .is_some_and(|name| name.eq_ignore_ascii_case(".claude"));
-    let has_direct_provider_folders =
-        provider_path.join("skills").is_dir() || provider_path.join("agents").is_dir();
+    let has_direct_provider_folders = ["skills", "agents", "hooks", "plugins"]
+        .iter()
+        .any(|folder| provider_path.join(folder).is_dir());
     let project_claude_directory = provider_path.join(".claude");
 
     if !is_claude_directory && !has_direct_provider_folders {

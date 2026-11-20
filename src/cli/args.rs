@@ -15,6 +15,10 @@ pub fn execute_command(args: &[String]) -> ExitCode {
         return ExitCode::SUCCESS;
     };
 
+    if matches!(command, "mkt" | "provider" | "self") {
+        return grouped_command(args, command);
+    }
+
     match command {
         "init" | "i" => init_command(args),
         "discover" | "d" => discover_command(args),
@@ -49,6 +53,121 @@ pub fn execute_command(args: &[String]) -> ExitCode {
     }
 }
 
+fn grouped_command(args: &[String], group: &str) -> ExitCode {
+    let Some(subcommand) = args.get(2).map(String::as_str) else {
+        commands::help::show_group(group);
+        return ExitCode::SUCCESS;
+    };
+    if matches!(subcommand, "help" | "-h" | "--help") {
+        commands::help::show_group(group);
+        return ExitCode::SUCCESS;
+    }
+    if group == "mkt" && matches!(subcommand, "init" | "new" | "i") {
+        return grouped_marketplace_init(args);
+    }
+
+    let legacy = match (group, subcommand) {
+        ("mkt", "list" | "ls") => Some("mkt-list"),
+        ("mkt", "show") => Some("mkt-show"),
+        ("mkt", "register" | "add") => Some("mkt-register"),
+        ("mkt", "use") => Some("mkt-use"),
+        ("mkt", "clear" | "remove-all") => Some("mkt-clear"),
+        ("mkt", "publish" | "pub") => Some("mkt-publish"),
+        ("mkt", "discover" | "d") => Some("discover"),
+        ("mkt", "install" | "ins") => Some("install"),
+        ("mkt", "validate" | "check") => Some("validate"),
+        ("provider", "list" | "ls") => Some("provider-list"),
+        ("provider", "show" | "sources") => Some("provider-show"),
+        ("provider", "use") => Some("provider-use"),
+        ("provider", "set" | "add") => Some("set-provider"),
+        ("provider", "clear" | "remove") => Some("provider-clear"),
+        ("self", "help" | "h") => Some("help"),
+        ("self", "version" | "-V" | "--version") => Some("--version"),
+        ("self", "uninstall" | "remove") => Some("uninstall"),
+        _ => None,
+    };
+
+    let Some(legacy) = legacy else {
+        eprintln!("Unknown '{group}' command: {subcommand}");
+        commands::help::show_group(group);
+        return ExitCode::FAILURE;
+    };
+
+    let mut expanded = Vec::with_capacity(args.len());
+    expanded.push(args[0].clone());
+    expanded.push(legacy.to_owned());
+    expanded.extend(args.iter().skip(3).cloned());
+    execute_command(&expanded)
+}
+
+fn grouped_marketplace_init(args: &[String]) -> ExitCode {
+    let usage = "Usage: aihub mkt init <name> [--path <parent-folder>] [--repo] [--remote <url>]";
+    let Some(name) = args.get(3) else {
+        eprintln!("{usage}");
+        return ExitCode::FAILURE;
+    };
+
+    let mut parent = ".".to_owned();
+    let mut position = 4;
+    let profile_url = args
+        .get(position)
+        .filter(|value| commands::repository::is_github_profile_url(value))
+        .cloned();
+    if profile_url.is_some() {
+        position += 1;
+    }
+    let mut create_repo = false;
+    let mut remote_url = None;
+
+    while let Some(option) = args.get(position).map(String::as_str) {
+        match option {
+            "--path" if profile_url.is_none() => {
+                let Some(path) = args.get(position + 1) else {
+                    eprintln!("{usage}");
+                    return ExitCode::FAILURE;
+                };
+                parent = path.clone();
+                position += 2;
+            }
+            "--repo" if profile_url.is_none() => {
+                create_repo = true;
+                position += 1;
+            }
+            "--remote" if profile_url.is_none() => {
+                let Some(url) = args.get(position + 1) else {
+                    eprintln!("{usage}");
+                    return ExitCode::FAILURE;
+                };
+                remote_url = Some(url.clone());
+                create_repo = true;
+                position += 2;
+            }
+            _ => {
+                eprintln!("{usage}");
+                return ExitCode::FAILURE;
+            }
+        }
+    }
+
+    let mut legacy_arguments = vec![args[0].clone(), "init".to_owned()];
+    if let Some(profile_url) = profile_url {
+        legacy_arguments.push(name.clone());
+        legacy_arguments.push(profile_url);
+    } else {
+        legacy_arguments.push(parent);
+        legacy_arguments.push(name.clone());
+        if create_repo && remote_url.is_none() {
+            legacy_arguments.push("--repo".to_owned());
+        }
+        if let Some(url) = remote_url {
+            legacy_arguments.push("--remote".to_owned());
+            legacy_arguments.push(url);
+        }
+    }
+
+    execute_command(&legacy_arguments)
+}
+
 fn set_provider_alias(args: &[String]) -> ExitCode {
     let mut expanded = vec![args[0].clone(), "set".to_owned(), "provider".to_owned()];
     expanded.extend(args.iter().skip(2).cloned());
@@ -57,7 +176,7 @@ fn set_provider_alias(args: &[String]) -> ExitCode {
 
 pub fn validate_command(args: &[String]) -> ExitCode {
     if args.get(3).is_some() {
-        eprintln!("Usage: aihub validate [path]");
+        eprintln!("Usage: aihub mkt validate [path]");
         return ExitCode::FAILURE;
     }
     let path = args.get(2).map(String::as_str).unwrap_or(".");
@@ -72,7 +191,7 @@ pub fn validate_command(args: &[String]) -> ExitCode {
 
 pub fn uninstall_command(args: &[String]) -> ExitCode {
     if args.get(2).is_some() {
-        eprintln!("Usage: aihub uninstall");
+        eprintln!("Usage: aihub self uninstall");
         return ExitCode::FAILURE;
     }
 
@@ -117,7 +236,7 @@ pub fn uninstall_command(args: &[String]) -> ExitCode {
 pub fn init_command(args: &[String]) -> ExitCode {
     let Some(first_argument) = args.get(2).map(String::as_str) else {
         eprintln!(
-            "Usage: aihub init [marketplace-name] <parent-path> [--repo] [--remote <url>] | aihub init <marketplace-name> <GitHub-profile-url>"
+            "Usage: aihub mkt init <parent-path> <name> [--repo] [--remote <url>] | <name> <GitHub-profile-url>"
         );
         return ExitCode::FAILURE;
     };
@@ -149,7 +268,7 @@ pub fn init_command(args: &[String]) -> ExitCode {
             "--remote" => {
                 let Some(url) = args.get(position + 1) else {
                     eprintln!(
-                        "Usage: aihub init [marketplace-name] <parent-path> [--repo] [--remote <url>]"
+                        "Usage: aihub mkt init <parent-path> <name> [--repo] [--remote <url>]"
                     );
                     return ExitCode::FAILURE;
                 };
@@ -161,9 +280,7 @@ pub fn init_command(args: &[String]) -> ExitCode {
                 marketplace_name = Some(value);
             }
             _ => {
-                eprintln!(
-                    "Usage: aihub init [marketplace-name] <parent-path> [--repo] [--remote <url>]"
-                );
+                eprintln!("Usage: aihub mkt init <parent-path> <name> [--repo] [--remote <url>]");
                 return ExitCode::FAILURE;
             }
         }
@@ -263,7 +380,7 @@ pub fn init_command(args: &[String]) -> ExitCode {
 
 pub fn marketplace_show_command(args: &[String]) -> ExitCode {
     if args.get(3).is_some() {
-        eprintln!("Usage: aihub marketplace-show [name]");
+        eprintln!("Usage: aihub mkt show [name]");
         return ExitCode::FAILURE;
     }
 
@@ -309,7 +426,7 @@ pub fn marketplace_show_command(args: &[String]) -> ExitCode {
 
 pub fn marketplaces_list_command(args: &[String]) -> ExitCode {
     if args.get(2).is_some() {
-        eprintln!("Usage: aihub marketplaces-list");
+        eprintln!("Usage: aihub mkt list");
         return ExitCode::FAILURE;
     }
     match commands::marketplace::list_registered() {
@@ -341,7 +458,7 @@ pub fn marketplaces_list_command(args: &[String]) -> ExitCode {
 
 pub fn marketplaces_register_command(args: &[String]) -> ExitCode {
     if args.get(2).is_none() || args.get(4).is_some() {
-        eprintln!("Usage: aihub mkt-register <path-or-url> | <marketplace> <github-profile-url>");
+        eprintln!("Usage: aihub mkt register <path-or-url> | <marketplace> <GitHub-profile-url>");
         return ExitCode::FAILURE;
     }
     if let Some(profile_url) = args.get(3) {
@@ -411,7 +528,7 @@ pub fn marketplaces_register_command(args: &[String]) -> ExitCode {
 
 pub fn marketplaces_clear_command(args: &[String]) -> ExitCode {
     if args.get(2).is_some() {
-        eprintln!("Usage: aihub mkt-clear");
+        eprintln!("Usage: aihub mkt clear");
         return ExitCode::FAILURE;
     }
     match commands::marketplace::clear_registered() {
@@ -434,7 +551,7 @@ pub fn marketplaces_clear_command(args: &[String]) -> ExitCode {
 
 pub fn marketplace_use_command(args: &[String]) -> ExitCode {
     if args.get(2).is_none() || args.get(3).is_some() {
-        eprintln!("Usage: aihub marketplace-use <name>");
+        eprintln!("Usage: aihub mkt use <name>");
         return ExitCode::FAILURE;
     }
     match commands::marketplace::set_active(&args[2]) {
@@ -453,7 +570,8 @@ pub fn marketplace_use_command(args: &[String]) -> ExitCode {
 }
 
 pub fn publish_command(args: &[String]) -> ExitCode {
-    let usage = "Usage: aihub publish [marketplace] <skill|agent|hook> <name> [--provider <name>]";
+    let usage =
+        "Usage: aihub mkt publish [marketplace] <skill|agent|hook> <name> [--provider <name>]";
     let (marketplace_name, type_position) = match args.get(2).map(String::as_str) {
         Some("skill" | "agent" | "hook") => (None, 2),
         Some(_) => (args.get(2).map(String::as_str), 3),
@@ -515,7 +633,7 @@ pub fn publish_command(args: &[String]) -> ExitCode {
 }
 
 pub fn install_command(args: &[String]) -> ExitCode {
-    let usage = "Usage: aihub install [marketplace] <type> <name> [--provider <name>]";
+    let usage = "Usage: aihub mkt install [marketplace] <type> <name> [--provider <name>]";
     let (marketplace_name, type_position) = match args.get(2).map(String::as_str) {
         Some("agent" | "plugin" | "skill" | "hook") => (None, 2),
         Some(candidate) if is_marketplace_argument(candidate) => (Some(candidate), 3),
@@ -574,7 +692,8 @@ pub fn install_command(args: &[String]) -> ExitCode {
 }
 
 pub fn discover_command(args: &[String]) -> ExitCode {
-    let usage = "Usage: aihub discover [marketplace] [agent|plugin|skill|hook] [--provider <name>]";
+    let usage =
+        "Usage: aihub mkt discover [marketplace] [agent|plugin|skill|hook] [--provider <name>]";
     let first = args.get(2).map(String::as_str);
     let marketplace_name = match first {
         Some("--provider" | "agent" | "plugin" | "skill" | "hook") | None => None,
@@ -634,27 +753,27 @@ fn parse_provider_option<'a>(
 
 pub fn set_command(args: &[String]) -> ExitCode {
     if args.get(5).is_some() {
-        eprintln!("Usage: aihub set-provider <name> <path>");
+        eprintln!("Usage: aihub provider set <name> <path>");
         return ExitCode::FAILURE;
     }
 
     let Some(setting) = args.get(2) else {
-        eprintln!("Usage: aihub set-provider <name> <path>");
+        eprintln!("Usage: aihub provider set <name> <path>");
         return ExitCode::FAILURE;
     };
 
     if setting != "provider" {
-        eprintln!("Unrecognized setting: {setting}. Usage: aihub set-provider <name> <path>");
+        eprintln!("Unrecognized setting: {setting}. Usage: aihub provider set <name> <path>");
         return ExitCode::FAILURE;
     }
 
     let Some(provider) = args.get(3) else {
-        eprintln!("Usage: aihub set-provider <name> <path>");
+        eprintln!("Usage: aihub provider set <name> <path>");
         return ExitCode::FAILURE;
     };
 
     let Some(path) = args.get(4) else {
-        eprintln!("Usage: aihub set-provider <name> <path>");
+        eprintln!("Usage: aihub provider set <name> <path>");
         return ExitCode::FAILURE;
     };
 
@@ -707,7 +826,7 @@ pub fn provider_command(args: &[String]) -> ExitCode {
 
 pub fn provider_list_command(args: &[String]) -> ExitCode {
     if args.get(2).is_some() {
-        eprintln!("Usage: aihub provider-list");
+        eprintln!("Usage: aihub provider list");
         return ExitCode::FAILURE;
     }
     provider_list()
@@ -715,7 +834,7 @@ pub fn provider_list_command(args: &[String]) -> ExitCode {
 
 pub fn provider_clear_command(args: &[String]) -> ExitCode {
     if args.get(3).is_some() {
-        eprintln!("Usage: aihub provider-clear [name]");
+        eprintln!("Usage: aihub provider clear [name]");
         return ExitCode::FAILURE;
     }
     provider_clear_action(args.get(2).map(String::as_str))
@@ -749,7 +868,7 @@ fn provider_clear_action(name: Option<&str>) -> ExitCode {
 
 pub fn provider_show_command(args: &[String]) -> ExitCode {
     if args.get(3).is_some() {
-        eprintln!("Usage: aihub provider-show [name]");
+        eprintln!("Usage: aihub provider show [name]");
         return ExitCode::FAILURE;
     }
 
@@ -833,11 +952,11 @@ fn provider_list() -> ExitCode {
 
 pub fn provider_use_command(args: &[String]) -> ExitCode {
     if args.get(3).is_some() {
-        eprintln!("Usage: aihub provider-use <name>");
+        eprintln!("Usage: aihub provider use <name>");
         return ExitCode::FAILURE;
     }
     let Some(name) = args.get(2) else {
-        eprintln!("Usage: aihub provider-use <name>");
+        eprintln!("Usage: aihub provider use <name>");
         return ExitCode::FAILURE;
     };
     provider_use(name)

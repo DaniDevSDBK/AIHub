@@ -57,7 +57,9 @@ pub fn run() -> ExitCode {
         }
 
         let mut command_args = vec!["aihub".to_owned()];
-        let is_uninstall = matches!(tokens.first().map(String::as_str), Some("uninstall" | "un"));
+        let is_uninstall = matches!(tokens.first().map(String::as_str), Some("uninstall" | "un"))
+            || (tokens.first().map(String::as_str) == Some("self")
+                && tokens.get(1).map(String::as_str) == Some("uninstall"));
         command_args.extend(tokens);
         let result = args::execute_command(&command_args);
         if is_uninstall {

@@ -28,9 +28,9 @@ For example, a Claude hook named `format-on-edit` can be packaged from `.claude/
 From a marketplace root, publish and install it with:
 
 ```text
-aihub mkt-publish hook format-on-edit --provider claude
-aihub discover hook --provider claude
-aihub install hook format-on-edit --provider claude
+aihub mkt publish hook format-on-edit --provider claude
+aihub mkt discover hook --provider claude
+aihub mkt install hook format-on-edit --provider claude
 ```
 
 Then review the installed `hooks.json`, update any script paths to the installed files, and merge its event entries into `.claude/settings.json`. For Codex, merge the event entries into `.codex/hooks.json` instead. AIHub does not overwrite either settings file.
@@ -59,11 +59,11 @@ cargo run -- --help
 cargo run
 ```
 
-The second command starts interactive mode. Type `help` to see the commands; in interactive mode, omit the `aihub` prefix. For example, type `provider-list` at the `aihub>` prompt.
+The second command starts interactive mode. Type `help` to see the commands; in interactive mode, omit the `aihub` prefix. For example, type `provider list` at the `aihub>` prompt.
 
 ### Windows setup installer
 
-If you have an AIHub setup executable, run it and keep **Add AIHub to your user PATH** selected if you want to run `aihub` from any terminal. The installer adds an entry to Windows Apps & Features and installs an uninstaller. `aihub uninstall` starts that uninstaller. Uninstalling leaves provider settings and marketplace files in place.
+If you have an AIHub setup executable, run it and keep **Add AIHub to your user PATH** selected if you want to run `aihub` from any terminal. The installer adds an entry to Windows Apps & Features and installs an uninstaller. `aihub self uninstall` starts that uninstaller. Uninstalling leaves provider settings and marketplace files in place.
 
 This source checkout contains the NSIS installer definition, but does not include a prebuilt setup executable. To build one yourself, install [NSIS](https://nsis.sourceforge.io/Download), then run these commands from the directory containing `Cargo.toml`:
 
@@ -87,12 +87,12 @@ New-Item -ItemType Directory -Force `
   "$env:USERPROFILE\.claude\agents", `
   "$env:USERPROFILE\.codex\skills" | Out-Null
 
-aihub set-provider claude "$env:USERPROFILE\.claude"
-aihub set-provider codex "$env:USERPROFILE\.codex"
-aihub provider-list
+aihub provider set claude "$env:USERPROFILE\.claude"
+aihub provider set codex "$env:USERPROFILE\.codex"
+aihub provider list
 ```
 
-`set-provider` saves the path for your Windows user and makes that provider active. The last provider configured above (Codex) becomes active. Use `--provider` to select a provider for one command without changing the active one.
+`provider set` saves the path for your Windows user and makes that provider active. The last provider configured above (Codex) becomes active. Use `--provider` to select a provider for one command without changing the active one.
 
 Create a sample skill in Claude's skills folder:
 
@@ -108,12 +108,12 @@ This skill was packaged and installed with AIHub.
 Create a marketplace, publish the skill, inspect the package, and install it for Codex:
 
 ```powershell
-aihub init hello-marketplace "$env:USERPROFILE\AIHub"
+aihub mkt init hello-marketplace --path "$env:USERPROFILE\AIHub"
 Set-Location "$env:USERPROFILE\AIHub\hello-marketplace"
-aihub mkt-publish skill hello-aihub --provider claude
-aihub validate
-aihub discover --provider codex
-aihub install skill hello-aihub --provider codex
+aihub mkt publish skill hello-aihub --provider claude
+aihub mkt validate
+aihub mkt discover --provider codex
+aihub mkt install skill hello-aihub --provider codex
 ```
 
 The skill is copied into the marketplace under `skills/hello-aihub`. The installed copy goes to `.codex/skills/hello-aihub`. Publishing and installing copy files; the original skill remains in place.
@@ -122,15 +122,15 @@ On macOS or Linux, create and configure the provider folders like this, then fol
 
 ```sh
 mkdir -p "$HOME/.claude/skills" "$HOME/.claude/agents" "$HOME/.codex/skills"
-aihub set-provider claude "$HOME/.claude"
-aihub set-provider codex "$HOME/.codex"
-aihub provider-list
+aihub provider set claude "$HOME/.claude"
+aihub provider set codex "$HOME/.codex"
+aihub provider list
 ```
 
 For example, create and enter the marketplace with:
 
 ```sh
-aihub init hello-marketplace "$HOME/AIHub"
+aihub mkt init hello-marketplace --path "$HOME/AIHub"
 cd "$HOME/AIHub/hello-marketplace"
 ```
 
@@ -141,22 +141,16 @@ cd "$HOME/AIHub/hello-marketplace"
 Create a marketplace folder named after the first argument under the chosen parent directory:
 
 ```powershell
-aihub init hello-marketplace "$env:USERPROFILE\AIHub"
+aihub mkt init hello-marketplace --path "$env:USERPROFILE\AIHub"
 ```
 
-AIHub creates `.aihub`, `agents`, `plugins`, `skills`, and `hooks` inside the new folder, registers it for your user, and selects it as preferred. The parent-first form is also accepted:
+AIHub creates `.aihub`, `agents`, `plugins`, `skills`, and `hooks` inside the new folder, registers it for your user, and selects it as preferred. Omit `--path` to create it in the current directory. To create the default `marketplace` folder:
 
 ```powershell
-aihub init "$env:USERPROFILE\AIHub" hello-marketplace
+aihub mkt init marketplace
 ```
 
-Omit the name to create a folder called `marketplace`:
-
-```powershell
-aihub init "$env:USERPROFILE\AIHub"
-```
-
-Run marketplace commands from its root, or use its registered name from another directory. To select a different registered marketplace, use `aihub mkt-use <name>`.
+Run marketplace commands from its root, or use its registered name from another directory. To select a different registered marketplace, use `aihub mkt use <name>`.
 
 Add `--repo` to initialize a local Git repository. AIHub commits packages locally when you publish; without a remote, nothing is uploaded. If you already have a Git repository URL, `--remote <repository-clone-url>` connects it. To create a new private GitHub repository, use the profile-URL flow in the next section instead.
 
@@ -171,34 +165,34 @@ gh auth login
 For a new marketplace in the current directory, give `init` a name and your GitHub profile URL:
 
 ```powershell
-aihub init hello-marketplace https://github.com/your-account
+aihub mkt init hello-marketplace https://github.com/your-account
 ```
 
 AIHub creates the local marketplace, creates a **private** repository on GitHub, and pushes the initial marketplace. For an existing registered local marketplace, use:
 
 ```powershell
-aihub mkt-register hello-marketplace https://github.com/your-account
+aihub mkt register hello-marketplace https://github.com/your-account
 ```
 
 AIHub uses your authenticated GitHub CLI account. Repository names come from the marketplace's `name` in `.aihub`. If a repository with that name already exists, GitHub will reject the creation.
 
-After the remote is connected, `mkt-publish` commits and pushes each package. `discover` pulls remote updates before listing resources. Git authentication uses the credentials configured on your computer.
+After the remote is connected, `mkt publish` commits and pushes each package. `mkt discover` pulls remote updates before listing resources. Git authentication uses the credentials configured on your computer.
 
 ### Register a marketplace that already exists
 
 Register a local marketplace folder:
 
 ```powershell
-aihub mkt-register "$env:USERPROFILE\AIHub\hello-marketplace"
+aihub mkt register "$env:USERPROFILE\AIHub\hello-marketplace"
 ```
 
 Or clone an existing Git repository into AIHub's per-user data directory and register it:
 
 ```powershell
-aihub mkt-register https://github.com/owner/marketplace.git
+aihub mkt register https://github.com/owner/marketplace.git
 ```
 
-The URL form expects a repository clone URL, not a GitHub profile URL. Private repositories require working Git credentials. Use `aihub mkt-list` to see registered marketplaces and `aihub mkt-show <name>` to inspect one.
+The URL form expects a repository clone URL, not a GitHub profile URL. Private repositories require working Git credentials. Use `aihub mkt list` to see registered marketplaces and `aihub mkt show <name>` to inspect one.
 
 ## Providers and local data
 
@@ -211,66 +205,53 @@ Provider paths are stored per user, not in the marketplace:
 
 Marketplace registrations are stored in `marketplaces.json` in the same AIHub configuration directory. Remote marketplace checkouts are stored under the user's AIHub data directory (`%LOCALAPPDATA%\aihub\marketplaces` on Windows, or `$XDG_DATA_HOME/aihub/marketplaces` on macOS/Linux; when `XDG_DATA_HOME` is unset, the default is `~/.local/share/aihub/marketplaces`).
 
-`mkt-clear` unregisters all marketplaces and clears the preferred marketplace but keeps marketplace files. `provider-clear` clears all provider paths and the active provider; `provider-clear claude` clears only Claude. These commands do not delete provider files or installed resources.
+`mkt clear` unregisters all marketplaces and clears the preferred marketplace but keeps marketplace files. `provider clear` clears all provider paths and the active provider; `provider clear claude` clears only Claude. These commands do not delete provider files or installed resources.
 
 ## Commands
 
-Run commands with the `aihub` prefix in a regular terminal. Interactive mode accepts the same commands without the prefix.
+Commands are grouped by what they manage. Interactive mode accepts the same syntax without the `aihub` prefix. Older flat command names remain available as aliases.
 
 ```text
 aihub                         Start interactive mode
-aihub help                    Show commands
-aihub --version               Show version
-aihub init [name] <parent-path> [--repo] [--remote <url>]
-aihub mkt-show [name]         Show current or named marketplace contents
-aihub mkt-register <path-or-repository-url>
-aihub mkt-register <marketplace> <GitHub-profile-url>  Create a private repo
-aihub mkt-list                List registered marketplaces
-aihub mkt-clear               Unregister all marketplaces
-aihub mkt-use <name>          Select the preferred marketplace
-aihub validate [path]         Check marketplace and package structure
-aihub mkt-publish [marketplace] <skill|agent|hook> <name> [--provider <name>]
-aihub discover [marketplace] [type] [--provider <name>]
-aihub install [marketplace] <skill|agent|hook> <name> [--provider <name>]
-aihub set-provider <name> <path>
-aihub provider-list
-aihub provider-show [name]    List resources available to publish
-aihub provider-use <name>
-aihub provider-clear [name]
-aihub uninstall               Run the Windows installer uninstaller
+aihub help                    Show quick start and command groups
+
+aihub mkt init <name> [--path <parent-path>] [--repo] [--remote <url>]
+aihub mkt list
+aihub mkt show [name]
+aihub mkt register <path-or-repository-url>
+aihub mkt register <name> <GitHub-profile-url>  Create a private repository
+aihub mkt use <name>
+aihub mkt clear                Unregister all marketplaces; keep their files
+aihub mkt validate [path]
+aihub mkt publish <skill|agent|hook> <name> [--provider <name>]
+aihub mkt discover [type] [--provider <name>]
+aihub mkt install <type> <name> [--provider <name>]
+
+aihub provider set <claude|codex> <path>
+aihub provider list
+aihub provider show [name]    List resources available to publish
+aihub provider use <name>
+aihub provider clear [name]
+
+aihub self version
+aihub self uninstall          Windows installer only
 ```
 
-Supported discovery type filters are `agent`, `skill`, `plugin`, and `hook`. Claude and Codex skills, agents, and hook bundles have provider mappings. Hooks are copied as files and require manual registration in provider settings. Use quotes around paths containing spaces.
+The usual flow is: configure a provider once, initialize or select a marketplace, then publish, discover, and install. If you run those marketplace commands from a folder containing `.aihub`, AIHub uses that marketplace automatically. Otherwise it uses the preferred marketplace. To target a different registered marketplace for one operation, put its name after the action, such as `aihub mkt install my-market skill hello-aihub`. Use `--provider <name>` only when you want to override the active provider for one command. Quote paths that contain spaces.
 
-### Short aliases
+Supported discovery type filters are `agent`, `skill`, `plugin`, and `hook`. Claude and Codex skills, agents, and hook bundles have provider mappings. Hooks are copied as files and require review and manual registration in provider settings.
 
-| Alias | Command |
-| --- | --- |
-| `i` | `init` |
-| `ms` | `mkt-show` |
-| `mr` | `mkt-register` |
-| `ml` | `mkt-list` |
-| `mkt-clear` | `marketplaces-clear` |
-| `mu` | `mkt-use` |
-| `pub` | `mkt-publish` |
-| `d` | `discover` |
-| `ins` | `install` |
-| `val` | `validate` |
-| `sp` | `set-provider` |
-| `pl` | `provider-list` |
-| `pc` | `provider-clear` |
-| `ps` | `provider-show` |
-| `pu` | `provider-use` |
-| `un` | `uninstall` |
-| `h` | `help` |
+### Short forms and compatibility
+
+Grouped commands accept these short forms: `aihub mkt i`, `aihub mkt ls`, `aihub mkt pub`, `aihub mkt d`, `aihub mkt ins`, and `aihub provider ls`. Existing flat forms such as `mkt-publish`, `discover`, `install`, `provider-list`, and `set-provider` continue to work for compatibility.
 
 ## Troubleshooting
 
 - **`aihub` is not recognized:** open a new terminal after installation, or add Cargo's `bin` directory to `PATH` when installed from source.
-- **Provider path not found:** `set-provider` requires an existing directory. Create the provider directory first, then configure it.
-- **Marketplace not found:** run `aihub mkt-list`, use `aihub mkt-use <name>`, or run the command from the marketplace root containing `.aihub`.
+- **Provider path not found:** `provider set` requires an existing directory. Create the provider directory first, then configure it.
+- **Marketplace not found:** run `aihub mkt list`, use `aihub mkt use <name>`, or run the command from the marketplace root containing `.aihub`.
 - **GitHub repository creation fails:** check that Git and GitHub CLI are installed, run `gh auth status`, and make sure the repository name is not already taken.
-- **Publish cannot find a resource:** use `provider-show` to see publishable resources for the active provider. Claude agents use their frontmatter name when present; Codex agents use the `.toml` filename. Hook bundles need a valid `hooks.json` file.
+- **Publish cannot find a resource:** use `aihub provider show` to see publishable resources for the active provider. Claude agents use their frontmatter name when present; Codex agents use the `.toml` filename. Hook bundles need a valid `hooks.json` file.
 
 ## Current limitations
 
