@@ -288,12 +288,5 @@ fn save_registry(path: &Path, store: &Value) -> io::Result<()> {
 }
 
 fn read_config_value(config: &str, key: &str) -> Option<String> {
-    config.lines().find_map(|line| {
-        let (line_key, value) = line.split_once('=')?;
-        if line_key.trim() != key {
-            return None;
-        }
-
-        Some(value.trim().trim_matches('"').to_owned())
-    })
+    super::install::manifest_value(config, key).ok()
 }

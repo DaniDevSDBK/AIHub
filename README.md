@@ -2,18 +2,30 @@
 
 AIHub is an early-stage command-line tool for packaging AI resources in a marketplace and installing compatible packages into a configured provider directory. It is currently a local-first tool: your marketplace files stay on your computer unless you connect the marketplace to a remote repository.
 
-> **Early development:** command names and package formats may change. Plugins are scaffolded but are not yet publishable or installable. Hook packages copy their files into the provider directory; you must review and register their configuration yourself before the provider activates them.
+> **Pre-release (0.1.x): this is not AIHub v1 yet.** Command names and package formats may change. Claude plugins can be published and installed as user-scope plugins from the configured Claude `skills` directory. Codex plugin packaging and installation are not supported yet. Hook packages copy their files into the provider directory; review and register their configuration yourself before the provider activates them.
+
+AIHub is source-available under the PolyForm Noncommercial License. It allows noncommercial use, but the standard license does not grant commercial use. See [LICENSE](LICENSE) for the terms. Commercial licensing can be requested from the project owner through GitHub. This license applies to AIHub's original code; dependencies retain their own licenses.
 
 ## What works today
 
 | Provider | Publish | Discover and install |
 | --- | --- | --- |
-| Claude | Skills, agents, and hook bundles | Skills, agents, and hook bundles |
+| Claude | Skills, agents, plugins, and hook bundles | Skills, agents, plugins, and hook bundles |
 | Codex | Skills, agents, and hook bundles | Skills, agents, and hook bundles |
 
 Claude agents are Markdown files under `.claude/agents`; AIHub uses the `name` in frontmatter when available. Codex agents are TOML files directly under `.codex/agents`, and AIHub uses each filename without `.toml` as its name. Agents can only be installed back into the provider format they were published from.
 
 A hook bundle is a directory under `<provider-root>/hooks/<name>` containing a `hooks.json` file and any scripts or supporting files it needs. The JSON file must have a top-level `hooks` object. Claude hook entries are registered in `.claude/settings.json`; Codex hook entries are registered in `.codex/hooks.json`. AIHub copies the bundle but does not merge or activate hooks automatically. Review the commands and scripts before registering them because providers may run hooks during normal use.
+
+A Claude plugin is a directory under `<provider-root>/skills/<name>` containing `.claude-plugin/plugin.json` and any plugin components such as `skills`, `agents`, `hooks`, or `.mcp.json`. The manifest's `name` must match the directory name. AIHub packages and installs the whole directory into Claude's user skills directory, where Claude Code loads it in a new session. Plugin files can define executable hooks and MCP servers, so review them before installation. Codex plugin mapping is not implemented yet.
+
+From the marketplace root, publish and install a Claude plugin with:
+
+```powershell
+aihub mkt publish plugin my-plugin --provider claude
+aihub mkt discover plugin --provider claude
+aihub mkt install plugin my-plugin --provider claude
+```
 
 For example, a Claude hook named `format-on-edit` can be packaged from `.claude/hooks/format-on-edit/`, with `hooks.json` and its script in that directory:
 
@@ -39,11 +51,11 @@ Then review the installed `hooks.json`, update any script paths to the installed
 
 ### Get the source
 
-From the project's GitHub page, choose **Code → Download ZIP**, extract the archive, and open a terminal in the extracted `aihub` directory (the one containing `Cargo.toml`). You can also clone the repository using the clone URL shown by GitHub. A prebuilt setup executable has not been published with this source checkout yet.
+From the project's GitHub page, choose **Code → Download ZIP**, extract the archive, and open a terminal in the extracted `aihub` directory (the one containing `Cargo.toml`). You can also clone the repository using the clone URL shown by GitHub. Tagged GitHub releases include a Windows setup executable and a SHA-256 checksum.
 
 ### Install from source
 
-AIHub requires Rust stable with Rust 2024 edition support (Rust 1.85 or newer). Install Rust with [rustup](https://rustup.rs/), open a terminal in the AIHub source directory (the folder containing `Cargo.toml`), and run:
+AIHub requires Rust 1.88 or newer. Install Rust with [rustup](https://rustup.rs/), open a terminal in the AIHub source directory (the folder containing `Cargo.toml`), and run:
 
 ```powershell
 cargo install --path . --locked
@@ -65,15 +77,17 @@ The second command starts interactive mode. Type `help` to see the commands; in 
 
 If you have an AIHub setup executable, run it and keep **Add AIHub to your user PATH** selected if you want to run `aihub` from any terminal. The installer adds an entry to Windows Apps & Features and installs an uninstaller. `aihub self uninstall` starts that uninstaller. Uninstalling leaves provider settings and marketplace files in place.
 
-This source checkout contains the NSIS installer definition, but does not include a prebuilt setup executable. To build one yourself, install [NSIS](https://nsis.sourceforge.io/Download), then run these commands from the directory containing `Cargo.toml`:
+This source checkout contains the NSIS installer definition. To build one yourself, install [NSIS](https://nsis.sourceforge.io/Download), then run these commands from the directory containing `Cargo.toml` (replace `0.1.0` with the version in `Cargo.toml`):
 
 ```powershell
 cargo build --release
 New-Item -ItemType Directory -Force dist | Out-Null
-makensis installer\windows\aihub.nsi
+makensis /DAPP_VERSION=0.1.0 installer\windows\aihub.nsi
 ```
 
 The setup executable is written to `dist\aihub-setup-0.1.0.exe`. The installer currently targets Windows. Source installation with Cargo also works on other platforms supported by Rust; the Windows uninstaller command is only available for NSIS installs.
+
+To publish a release, update the version in `Cargo.toml` and `Cargo.lock`, commit the change, then push a matching tag such as `v0.2.0`. GitHub Actions checks the tag against the package version, builds the Windows installer, calculates its SHA-256 checksum, and attaches both files to a GitHub release.
 
 ## Quick start
 
@@ -152,7 +166,7 @@ aihub mkt init marketplace
 
 Run marketplace commands from its root, or use its registered name from another directory. To select a different registered marketplace, use `aihub mkt use <name>`.
 
-Add `--repo` to initialize a local Git repository. AIHub commits packages locally when you publish; without a remote, nothing is uploaded. If you already have a Git repository URL, `--remote <repository-clone-url>` connects it. To create a new private GitHub repository, use the profile-URL flow in the next section instead.
+Add `--repo` to initialize a local Git repository. AIHub commits packages locally when you publish; without a remote, nothing is uploaded. If you already have a Git repository URL, `--remote <repository-clone-url>` connects it but does not upload the initial marketplace. The first successful `mkt publish` pushes the package and any other committed marketplace files. To create a new private GitHub repository and push the initial marketplace, use the profile-URL flow in the next section instead.
 
 ### Publish a private marketplace to GitHub
 
@@ -176,7 +190,15 @@ aihub mkt register hello-marketplace https://github.com/your-account
 
 AIHub uses your authenticated GitHub CLI account. Repository names come from the marketplace's `name` in `.aihub`. If a repository with that name already exists, GitHub will reject the creation.
 
-After the remote is connected, `mkt publish` commits and pushes each package. `mkt discover` pulls remote updates before listing resources. Git authentication uses the credentials configured on your computer.
+After the remote is connected, `mkt publish` commits and pushes each package. `mkt discover` pulls remote updates before listing resources; add `--no-pull` to inspect only the local copy. Git authentication uses the credentials configured on your computer.
+
+If a commit succeeds locally but the push fails, retry the already committed changes with:
+
+```powershell
+aihub mkt push
+```
+
+Pass a registered marketplace name to push a different one: `aihub mkt push team-market`.
 
 ### Register a marketplace that already exists
 
@@ -223,9 +245,10 @@ aihub mkt register <name> <GitHub-profile-url>  Create a private repository
 aihub mkt use <name>
 aihub mkt clear                Unregister all marketplaces; keep their files
 aihub mkt validate [path]
-aihub mkt publish <skill|agent|hook> <name> [--provider <name>]
-aihub mkt discover [type] [--provider <name>]
-aihub mkt install <type> <name> [--provider <name>]
+aihub mkt push [marketplace]   Push committed changes to its remote
+aihub mkt publish [marketplace] <skill|agent|plugin|hook> <name> [--provider <name>]
+aihub mkt discover [marketplace] [type] [--provider <name>] [--no-pull]
+aihub mkt install [marketplace] <skill|agent|plugin|hook> <name> [--provider <name>]
 
 aihub provider set <claude|codex> <path>
 aihub provider list
@@ -239,7 +262,9 @@ aihub self uninstall          Windows installer only
 
 The usual flow is: configure a provider once, initialize or select a marketplace, then publish, discover, and install. If you run those marketplace commands from a folder containing `.aihub`, AIHub uses that marketplace automatically. Otherwise it uses the preferred marketplace. To target a different registered marketplace for one operation, put its name after the action, such as `aihub mkt install my-market skill hello-aihub`. Use `--provider <name>` only when you want to override the active provider for one command. Quote paths that contain spaces.
 
-Supported discovery type filters are `agent`, `skill`, `plugin`, and `hook`. Claude and Codex skills, agents, and hook bundles have provider mappings. Hooks are copied as files and require review and manual registration in provider settings.
+Supported discovery type filters are `agent`, `skill`, `plugin`, and `hook`. Claude and Codex have mappings for skills, agents, and hook bundles; Claude plugins are installed into the configured Claude skills directory. Hooks are copied as files and require review and manual registration in provider settings.
+
+Packages are limited to 100 MiB, 20,000 entries, and 64 directory levels. AIHub blocks common sensitive filenames and several known credential patterns; this is a safety check, not a complete secret scanner. Review resources before publishing or installing them.
 
 ### Short forms and compatibility
 
@@ -255,7 +280,7 @@ Grouped commands accept these short forms: `aihub mkt i`, `aihub mkt ls`, `aihub
 
 ## Current limitations
 
-- Plugin publish/install support is not implemented.
+- Codex plugin publishing and installation are not implemented.
 - Hook event registration is manual; AIHub does not edit provider settings or automatically enable hook code.
 - `uninstall` only works for installations created with the Windows setup installer.
 - There is no automatic `update` command yet. Install a newer setup build or update a source installation manually when a new version is released.

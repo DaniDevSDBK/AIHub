@@ -29,6 +29,7 @@ pub fn execute_command(args: &[String]) -> ExitCode {
         "marketplaces-register" | "mkt-register" | "mr" => marketplaces_register_command(args),
         "marketplace-use" | "mkt-use" | "mu" => marketplace_use_command(args),
         "publish" | "mkt-publish" | "pub" => publish_command(args),
+        "mkt-push" => marketplaces_push_command(args),
         "provider" => provider_command(args),
         "provider-list" | "pl" => provider_list_command(args),
         "provider-clear" | "pc" => provider_clear_command(args),
@@ -73,6 +74,7 @@ fn grouped_command(args: &[String], group: &str) -> ExitCode {
         ("mkt", "use") => Some("mkt-use"),
         ("mkt", "clear" | "remove-all") => Some("mkt-clear"),
         ("mkt", "publish" | "pub") => Some("mkt-publish"),
+        ("mkt", "push") => Some("mkt-push"),
         ("mkt", "discover" | "d") => Some("discover"),
         ("mkt", "install" | "ins") => Some("install"),
         ("mkt", "validate" | "check") => Some("validate"),
@@ -302,11 +304,11 @@ pub fn init_command(args: &[String]) -> ExitCode {
             eprintln!("Could not initialize marketplace repository: {error}");
             return ExitCode::FAILURE;
         }
-        if remote_url.is_some_and(commands::repository::is_github_profile_url) {
-            if let Err(error) = commands::repository::ensure_github_authenticated() {
-                eprintln!("Could not create a private GitHub repository: {error}");
-                return ExitCode::FAILURE;
-            }
+        if remote_url.is_some_and(commands::repository::is_github_profile_url)
+            && let Err(error) = commands::repository::ensure_github_authenticated()
+        {
+            eprintln!("Could not create a private GitHub repository: {error}");
+            return ExitCode::FAILURE;
         }
     }
 
@@ -431,7 +433,7 @@ pub fn marketplaces_list_command(args: &[String]) -> ExitCode {
     }
     match commands::marketplace::list_registered() {
         Ok(marketplaces) if marketplaces.is_empty() => {
-            println!("No marketplaces registered. Use 'aihub marketplaces-register <path>'.");
+            println!("No marketplaces registered. Use 'aihub mkt register <path-or-url>'.");
             ExitCode::SUCCESS
         }
         Ok(marketplaces) => {
@@ -549,6 +551,31 @@ pub fn marketplaces_clear_command(args: &[String]) -> ExitCode {
     }
 }
 
+pub fn marketplaces_push_command(args: &[String]) -> ExitCode {
+    if args.get(3).is_some() {
+        eprintln!("Usage: aihub mkt push [marketplace]");
+        return ExitCode::FAILURE;
+    }
+    let selection = args.get(2).map(String::as_str);
+    let marketplace = match commands::marketplace::resolve_for_publish(selection) {
+        Ok(marketplace) => marketplace,
+        Err(error) => {
+            eprintln!("Could not select marketplace to push: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    match commands::repository::push(Path::new(&marketplace.path)) {
+        Ok(message) => {
+            println!("{message}");
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            eprintln!("Could not push marketplace: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
 pub fn marketplace_use_command(args: &[String]) -> ExitCode {
     if args.get(2).is_none() || args.get(3).is_some() {
         eprintln!("Usage: aihub mkt use <name>");
@@ -570,10 +597,9 @@ pub fn marketplace_use_command(args: &[String]) -> ExitCode {
 }
 
 pub fn publish_command(args: &[String]) -> ExitCode {
-    let usage =
-        "Usage: aihub mkt publish [marketplace] <skill|agent|hook> <name> [--provider <name>]";
+    let usage = "Usage: aihub mkt publish [marketplace] <skill|agent|plugin|hook> <name> [--provider <name>]";
     let (marketplace_name, type_position) = match args.get(2).map(String::as_str) {
-        Some("skill" | "agent" | "hook") => (None, 2),
+        Some("skill" | "agent" | "plugin" | "hook") => (None, 2),
         Some(_) => (args.get(2).map(String::as_str), 3),
         None => {
             eprintln!("{usage}");
@@ -633,7 +659,7 @@ pub fn publish_command(args: &[String]) -> ExitCode {
 }
 
 pub fn install_command(args: &[String]) -> ExitCode {
-    let usage = "Usage: aihub mkt install [marketplace] <type> <name> [--provider <name>]";
+    let usage = "Usage: aihub mkt install [marketplace] <skill|agent|plugin|hook> <name> [--provider <name>]";
     let (marketplace_name, type_position) = match args.get(2).map(String::as_str) {
         Some("agent" | "plugin" | "skill" | "hook") => (None, 2),
         Some(candidate) if is_marketplace_argument(candidate) => (Some(candidate), 3),
@@ -692,11 +718,10 @@ pub fn install_command(args: &[String]) -> ExitCode {
 }
 
 pub fn discover_command(args: &[String]) -> ExitCode {
-    let usage =
-        "Usage: aihub mkt discover [marketplace] [agent|plugin|skill|hook] [--provider <name>]";
+    let usage = "Usage: aihub mkt discover [marketplace] [agent|plugin|skill|hook] [--provider <name>] [--no-pull]";
     let first = args.get(2).map(String::as_str);
     let marketplace_name = match first {
-        Some("--provider" | "agent" | "plugin" | "skill" | "hook") | None => None,
+        Some("--provider" | "--no-pull" | "agent" | "plugin" | "skill" | "hook") | None => None,
         Some(candidate) if is_marketplace_argument(candidate) => Some(candidate),
         Some(_) => None,
     };
@@ -708,14 +733,33 @@ pub fn discover_command(args: &[String]) -> ExitCode {
             Some(kind)
         }
     };
-    let Some((position, provider_name)) = parse_provider_option(args, next_position, usage) else {
-        return ExitCode::FAILURE;
-    };
-    if position != args.len() {
-        eprintln!("{usage}");
-        return ExitCode::FAILURE;
+    let mut provider_name = None;
+    let mut update_marketplace = true;
+    while next_position < args.len() {
+        match args[next_position].as_str() {
+            "--provider" if provider_name.is_none() => {
+                let Some(name) = args
+                    .get(next_position + 1)
+                    .filter(|name| !name.starts_with('-'))
+                else {
+                    eprintln!("{usage}");
+                    return ExitCode::FAILURE;
+                };
+                provider_name = Some(name.as_str());
+                next_position += 2;
+            }
+            "--no-pull" if update_marketplace => {
+                update_marketplace = false;
+                next_position += 1;
+            }
+            _ => {
+                eprintln!("{usage}");
+                return ExitCode::FAILURE;
+            }
+        }
     }
-    match commands::discover::discover(filter, provider_name, marketplace_name) {
+    match commands::discover::discover(filter, provider_name, marketplace_name, update_marketplace)
+    {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("Could not discover marketplace resources: {error}");
@@ -791,7 +835,7 @@ pub fn set_command(args: &[String]) -> ExitCode {
 
 pub fn provider_command(args: &[String]) -> ExitCode {
     let Some(action) = args.get(2).map(String::as_str) else {
-        eprintln!("Usage: aihub provider <list|use> [name]");
+        eprintln!("Usage: aihub provider <set|list|show|use|clear> [name] [path]");
         return ExitCode::FAILURE;
     };
 
@@ -817,7 +861,7 @@ pub fn provider_command(args: &[String]) -> ExitCode {
         "clear" => provider_clear_action(args.get(3).map(String::as_str)),
         _ => {
             eprintln!(
-                "Unknown provider action: {action}. Usage: aihub provider <list|use|clear> [name]"
+                "Unknown provider action: {action}. Usage: aihub provider <set|list|show|use|clear> [name] [path]"
             );
             ExitCode::FAILURE
         }
@@ -927,7 +971,7 @@ pub fn provider_show_command(args: &[String]) -> ExitCode {
 fn provider_list() -> ExitCode {
     match commands::provider::list() {
         Ok(providers) if providers.is_empty() => {
-            println!("No providers configured. Use 'aihub set-provider <name> <path>'.");
+            println!("No providers configured. Use 'aihub provider set <name> <path>'.");
             ExitCode::SUCCESS
         }
         Ok(providers) => {

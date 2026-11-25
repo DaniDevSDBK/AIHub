@@ -45,13 +45,13 @@ pub fn use_provider(name: &str) -> io::Result<()> {
         .ok_or_else(|| {
             io::Error::new(
                 io::ErrorKind::NotFound,
-                "no providers are configured; use 'aihub set-provider <name> <path>' first",
+                "no providers are configured; use 'aihub provider set <name> <path>' first",
             )
         })?;
     if !providers.contains_key(name) {
         return Err(io::Error::new(
             io::ErrorKind::NotFound,
-            format!("provider '{name}' is not configured; use 'aihub set-provider {name} <path>'"),
+            format!("provider '{name}' is not configured; use 'aihub provider set {name} <path>'"),
         ));
     }
 
@@ -121,7 +121,7 @@ pub fn load() -> io::Result<ProviderConfig> {
         .ok_or_else(|| {
             io::Error::new(
                 io::ErrorKind::NotFound,
-                "no provider is active; use 'aihub set-provider <name> <path>' first",
+                "no provider is active; use 'aihub provider set <name> <path>' first",
             )
         })?;
     load_provider_from_store(&store, name)
@@ -241,14 +241,7 @@ fn portable_absolute_path(path: &Path) -> String {
 }
 
 fn read_toml_value(config: &str, key: &str) -> Option<String> {
-    config.lines().find_map(|line| {
-        let (line_key, value) = line.split_once('=')?;
-        if line_key.trim() != key {
-            return None;
-        }
-        let value = value.trim();
-        Some(value.strip_prefix('"')?.strip_suffix('"')?.to_owned())
-    })
+    super::install::manifest_value(config, key).ok()
 }
 
 fn invalid_config(message: &str) -> io::Error {

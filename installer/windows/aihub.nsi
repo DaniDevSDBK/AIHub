@@ -4,7 +4,9 @@ Unicode true
 !include "Sections.nsh"
 
 !define APP_NAME "AIHub"
-!define APP_VERSION "0.1.0"
+!ifndef APP_VERSION
+  !define APP_VERSION "0.1.0"
+!endif
 !define APP_PUBLISHER "DaniDevSDBK"
 !define APP_REG_KEY "Software\DaniDevSDBK\AIHub"
 !define UNINSTALL_REG_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\AIHub"
@@ -31,6 +33,7 @@ Section "AIHub" SecAIHub
   SetOutPath "$INSTDIR"
   File "target\release\aihub.exe"
   File /oname=Update-UserPath.ps1 "installer\windows\Update-UserPath.ps1"
+  File "LICENSE"
 
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   WriteRegStr HKCU "${APP_REG_KEY}" "InstallDir" "$INSTDIR"
@@ -63,6 +66,7 @@ Section "Uninstall"
   DeleteRegKey HKCU "${APP_REG_KEY}"
   Delete "$INSTDIR\aihub.exe"
   Delete "$INSTDIR\Update-UserPath.ps1"
+  Delete "$INSTDIR\LICENSE"
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"
 SectionEnd

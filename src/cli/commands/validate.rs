@@ -18,17 +18,26 @@ pub fn validate(path: &str) -> io::Result<()> {
     match fs::symlink_metadata(&config_path) {
         Ok(metadata) if metadata.is_file() && !metadata.file_type().is_symlink() => {
             match fs::read_to_string(&config_path) {
-                Ok(config) => {
-                    if !has_numeric_field(&config, "format_version", "1") {
-                        issues.push(".aihub must declare format_version = 1".to_owned());
-                    }
-                    for key in ["name", "version"] {
-                        match install::manifest_value(&config, key) {
-                            Ok(value) if !value.trim().is_empty() => {}
-                            _ => issues.push(format!(".aihub must contain a non-empty '{key}'")),
+                Ok(config) => match install::parse_toml(&config) {
+                    Ok(document) => {
+                        if document
+                            .get("format_version")
+                            .and_then(toml::Value::as_integer)
+                            != Some(1)
+                        {
+                            issues.push(".aihub must declare format_version = 1".to_owned());
+                        }
+                        for key in ["name", "version"] {
+                            match document.get(key).and_then(toml::Value::as_str) {
+                                Some(value) if !value.trim().is_empty() => {}
+                                _ => issues.push(format!(
+                                    ".aihub must contain a non-empty string '{key}'"
+                                )),
+                            }
                         }
                     }
-                }
+                    Err(error) => issues.push(format!(".aihub is not valid TOML: {error}")),
+                },
                 Err(error) => issues.push(format!("could not read .aihub: {error}")),
             }
         }
@@ -118,6 +127,9 @@ fn validate_package(package_path: &Path, expected_kind: &str) -> io::Result<()> 
     if package.kind == "hook" {
         publish::validate_hook_bundle(&content_path)?;
     }
+    if package.kind == "plugin" {
+        publish::validate_plugin_bundle(&content_path, &package.name)?;
+    }
     validate_content(&content_path, &source_type)
 }
 
@@ -185,6 +197,7 @@ fn validate_install_mapping(
     let expected = Path::new("skills").join(name);
     let valid = match kind {
         "skill" => path == expected,
+        "plugin" if source_provider == "claude" => path == expected,
         "agent" if source_provider == "claude" => {
             path.components()
                 .next()
@@ -210,8 +223,10 @@ fn invalid_package(message: impl Into<String>) -> io::Error {
 }
 
 fn has_numeric_field(document: &str, key: &str, expected: &str) -> bool {
-    document.lines().any(|line| {
-        line.split_once('=')
-            .is_some_and(|(field, value)| field.trim() == key && value.trim() == expected)
+    let Ok(document) = install::parse_toml(document) else {
+        return false;
+    };
+    expected.parse::<i64>().ok().is_some_and(|expected| {
+        document.get(key).and_then(toml::Value::as_integer) == Some(expected)
     })
 }

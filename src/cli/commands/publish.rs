@@ -10,6 +10,27 @@ pub fn publish(
     provider_override: Option<&str>,
     marketplace_override: Option<&str>,
 ) -> io::Result<PathBuf> {
+    let marketplace = super::marketplace::resolve_for_publish(marketplace_override)?;
+    let provider = match provider_override {
+        Some(name) => provider::load_named(name)?,
+        None => provider::load()?,
+    };
+    publish_from_roots(
+        item_type,
+        name,
+        &provider.name,
+        &provider.path,
+        Path::new(&marketplace.path),
+    )
+}
+
+fn publish_from_roots(
+    item_type: &str,
+    name: &str,
+    provider_name: &str,
+    provider_root: &Path,
+    marketplace_root: &Path,
+) -> io::Result<PathBuf> {
     let category = match item_type {
         "agent" => "agents",
         "plugin" => "plugins",
@@ -23,29 +44,32 @@ pub fn publish(
         }
     };
 
-    let marketplace = super::marketplace::resolve_for_publish(marketplace_override)?;
-    let marketplace_path = Path::new(&marketplace.path);
+    let marketplace_path = fs::canonicalize(marketplace_root)?;
 
     let category_path = marketplace_path.join(category);
-    if !category_path.is_dir() {
+    let category_metadata = fs::symlink_metadata(&category_path)?;
+    if category_metadata.file_type().is_symlink() || !category_metadata.is_dir() {
         return Err(io::Error::new(
             io::ErrorKind::NotFound,
             format!(
-                "marketplace category '{}' was not found",
+                "marketplace category '{}' must be a regular directory",
                 category_path.display()
             ),
+        ));
+    }
+    let canonical_category = fs::canonicalize(&category_path)?;
+    if !canonical_category.starts_with(&marketplace_path) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "marketplace category resolves outside the marketplace root",
         ));
     }
 
     validate_name(name)?;
 
-    let provider = match provider_override {
-        Some(name) => provider::load_named(name)?,
-        None => provider::load()?,
-    };
-    let provider_path = fs::canonicalize(&provider.path)?;
+    let provider_path = fs::canonicalize(provider_root)?;
     let (source_candidate, provider_content_root) =
-        resolve_source(&provider.name, &provider_path, item_type, name)?;
+        resolve_source(provider_name, &provider_path, item_type, name)?;
     let source_metadata = fs::symlink_metadata(&source_candidate)?;
     if source_metadata.file_type().is_symlink() {
         return Err(io::Error::new(
@@ -55,6 +79,7 @@ pub fn publish(
     }
 
     let source_path = fs::canonicalize(&source_candidate)?;
+    super::safety::inspect_package_tree(&source_path, true)?;
     let install_path = source_path
         .strip_prefix(&provider_content_root)
         .map_err(|_| {
@@ -83,7 +108,6 @@ pub fn publish(
         Err(error) => return Err(error),
     }
 
-    let canonical_category = fs::canonicalize(&category_path)?;
     let canonical_destination = canonical_category.join(name);
     if canonical_destination.starts_with(&source_path) {
         return Err(io::Error::new(
@@ -100,7 +124,7 @@ pub fn publish(
         "format_version = 1\nkind = {}\nname = {}\nversion = \"0.1.0\"\nprovider = {}\ninstall_path = {}\nsource_type = {}\n",
         toml_string(item_type),
         toml_string(name),
-        toml_string(&provider.name),
+        toml_string(provider_name),
         toml_string(&install_path),
         toml_string(if source_metadata.is_dir() {
             "directory"
@@ -168,12 +192,15 @@ fn resolve_source(
             validate_hook_bundle(&hook_path)?;
             hook_path
         }
-        ("claude" | "codex", "plugin") => {
+        ("claude", "plugin") => {
+            let plugin_path = content_root.join("skills").join(name);
+            validate_plugin_bundle(&plugin_path, name)?;
+            plugin_path
+        }
+        ("codex", "plugin") => {
             return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                format!(
-                    "name-based publishing for {provider_name} {item_type}s is not supported yet"
-                ),
+                io::ErrorKind::Unsupported,
+                "Codex plugin publishing is not supported yet",
             ));
         }
         _ => {
@@ -200,7 +227,7 @@ fn resolve_source(
 pub(super) fn supports_item(provider_name: &str, item_type: &str) -> bool {
     matches!(
         (provider_name, item_type),
-        ("claude" | "codex", "skill" | "agent" | "hook")
+        ("claude", "plugin") | ("claude" | "codex", "skill" | "agent" | "hook")
     )
 }
 
@@ -227,7 +254,11 @@ pub(crate) fn list_publishable_items(
 
     let content_root = provider_content_root(provider_name, provider_path)?;
     let mut items = Vec::new();
-    collect_skill_names(&content_root.join("skills"), &mut items)?;
+    let skills_path = content_root.join("skills");
+    collect_skill_names(&skills_path, &mut items)?;
+    if provider_name == "claude" {
+        collect_plugin_names(&skills_path, &mut items)?;
+    }
 
     let agents_path = content_root.join("agents");
     if agents_path.is_dir() {
@@ -252,10 +283,34 @@ fn collect_skill_names(directory: &Path, items: &mut Vec<(String, String)>) -> i
         let entry = entry?;
         let path = entry.path();
         let metadata = fs::symlink_metadata(&path)?;
-        if metadata.is_dir() && !metadata.file_type().is_symlink() {
-            if let Some(name) = path.file_name().and_then(|name| name.to_str()) {
-                items.push(("skill".to_owned(), name.to_owned()));
+        if metadata.is_dir()
+            && !metadata.file_type().is_symlink()
+            && let Some(name) = path.file_name().and_then(|name| name.to_str())
+        {
+            if validate_plugin_bundle(&path, name).is_ok() {
+                continue;
             }
+            items.push(("skill".to_owned(), name.to_owned()));
+        }
+    }
+    Ok(())
+}
+
+fn collect_plugin_names(directory: &Path, items: &mut Vec<(String, String)>) -> io::Result<()> {
+    if !directory.is_dir() {
+        return Ok(());
+    }
+    for entry in fs::read_dir(directory)? {
+        let entry = entry?;
+        let path = entry.path();
+        let metadata = fs::symlink_metadata(&path)?;
+        if !metadata.is_dir() || metadata.file_type().is_symlink() {
+            continue;
+        }
+        if let Some(name) = path.file_name().and_then(|name| name.to_str())
+            && validate_plugin_bundle(&path, name).is_ok()
+        {
+            items.push(("plugin".to_owned(), name.to_owned()));
         }
     }
     Ok(())
@@ -291,10 +346,9 @@ fn collect_codex_agent_names(
         if metadata.is_file()
             && !metadata.file_type().is_symlink()
             && path.extension().and_then(|extension| extension.to_str()) == Some("toml")
+            && let Some(name) = path.file_stem().and_then(|name| name.to_str())
         {
-            if let Some(name) = path.file_stem().and_then(|name| name.to_str()) {
-                items.push(("agent".to_owned(), name.to_owned()));
-            }
+            items.push(("agent".to_owned(), name.to_owned()));
         }
     }
     Ok(())
@@ -311,10 +365,9 @@ fn collect_hook_names(directory: &Path, items: &mut Vec<(String, String)>) -> io
         if metadata.is_dir()
             && !metadata.file_type().is_symlink()
             && validate_hook_bundle(&path).is_ok()
+            && let Some(name) = path.file_name().and_then(|name| name.to_str())
         {
-            if let Some(name) = path.file_name().and_then(|name| name.to_str()) {
-                items.push(("hook".to_owned(), name.to_owned()));
-            }
+            items.push(("hook".to_owned(), name.to_owned()));
         }
     }
     Ok(())
@@ -368,7 +421,7 @@ pub(super) fn is_installed(
     match (provider_name, item_type) {
         ("claude", "skill") | ("codex", "skill") => {
             match fs::symlink_metadata(content_root.join("skills").join(name)) {
-                Ok(_) => Ok(true),
+                Ok(metadata) => Ok(metadata.is_dir() && !metadata.file_type().is_symlink()),
                 Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
                 Err(error) => Err(error),
             }
@@ -378,6 +431,14 @@ pub(super) fn is_installed(
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
             Err(error) => Err(error),
         },
+        ("claude", "plugin") => {
+            let plugin_path = content_root.join("skills").join(name);
+            match validate_plugin_bundle(&plugin_path, name) {
+                Ok(()) => Ok(true),
+                Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+                Err(_) => Ok(false),
+            }
+        }
         ("codex", "agent") => {
             match fs::symlink_metadata(content_root.join("agents").join(format!("{name}.toml"))) {
                 Ok(metadata) => Ok(metadata.is_file() && !metadata.file_type().is_symlink()),
@@ -395,6 +456,47 @@ pub(super) fn is_installed(
         }
         _ => Ok(false),
     }
+}
+
+pub(super) fn validate_plugin_bundle(path: &Path, expected_name: &str) -> io::Result<()> {
+    let metadata = fs::symlink_metadata(path)?;
+    if metadata.file_type().is_symlink() || !metadata.is_dir() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "plugin must be a regular directory",
+        ));
+    }
+    let plugin_metadata_path = path.join(".claude-plugin");
+    let plugin_metadata = fs::symlink_metadata(&plugin_metadata_path)?;
+    if plugin_metadata.file_type().is_symlink() || !plugin_metadata.is_dir() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "Claude plugin .claude-plugin must be a regular directory",
+        ));
+    }
+    let manifest_path = plugin_metadata_path.join("plugin.json");
+    let manifest_metadata = fs::symlink_metadata(&manifest_path)?;
+    if manifest_metadata.file_type().is_symlink() || !manifest_metadata.is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "Claude plugin must contain a regular .claude-plugin/plugin.json file",
+        ));
+    }
+    let manifest: serde_json::Value =
+        serde_json::from_slice(&fs::read(manifest_path)?).map_err(|error| {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("Claude plugin plugin.json is not valid JSON: {error}"),
+            )
+        })?;
+    let manifest_name = manifest.get("name").and_then(serde_json::Value::as_str);
+    if manifest_name != Some(expected_name) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("Claude plugin manifest name must be '{expected_name}'"),
+        ));
+    }
+    Ok(())
 }
 
 pub(super) fn provider_content_root(
@@ -564,4 +666,109 @@ fn toml_string(value: &str) -> String {
         .replace('\r', "\\r")
         .replace('\t', "\\t");
     format!("\"{escaped}\"")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::publish_from_roots;
+    use crate::cli::commands::provider;
+    use std::fs;
+    use std::path::{Path, PathBuf};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct TestDirectory(PathBuf);
+
+    impl TestDirectory {
+        fn new() -> Self {
+            static NEXT_ID: AtomicUsize = AtomicUsize::new(0);
+            let path = std::env::temp_dir().join(format!(
+                "aihub-publish-test-{}-{}",
+                std::process::id(),
+                NEXT_ID.fetch_add(1, Ordering::Relaxed)
+            ));
+            fs::create_dir_all(&path).expect("create test directory");
+            Self(path)
+        }
+    }
+
+    impl Drop for TestDirectory {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn create_marketplace(root: &Path) -> PathBuf {
+        let marketplace = root.join("marketplace");
+        for category in ["agents", "plugins", "skills", "hooks"] {
+            fs::create_dir_all(marketplace.join(category)).expect("create category");
+        }
+        fs::write(
+            marketplace.join(".aihub"),
+            "format_version = 1\nname = \"test-market\"\nversion = \"0.1.0\"\n",
+        )
+        .expect("write marketplace metadata");
+        marketplace
+    }
+
+    fn create_provider_skill(root: &Path) -> PathBuf {
+        let provider = root.join(".claude");
+        let skill = provider.join("skills/hello");
+        fs::create_dir_all(&skill).expect("create provider skill");
+        fs::write(skill.join("SKILL.md"), "# Hello\n").expect("write skill");
+        provider
+    }
+
+    #[test]
+    fn publishes_a_skill_package_with_provider_mapping() {
+        let temp = TestDirectory::new();
+        let marketplace = create_marketplace(&temp.0);
+        let provider = create_provider_skill(&temp.0);
+
+        let package = publish_from_roots("skill", "hello", "claude", &provider, &marketplace)
+            .expect("publish valid skill");
+
+        let manifest = fs::read_to_string(package.join("package.toml")).expect("read manifest");
+        assert!(manifest.contains("provider = \"claude\""));
+        assert!(manifest.contains("install_path = \"skills/hello\""));
+        assert_eq!(
+            fs::read_to_string(package.join("content/SKILL.md")).expect("read packaged skill"),
+            "# Hello\n"
+        );
+        crate::cli::commands::validate::validate(
+            marketplace.to_str().expect("marketplace path is UTF-8"),
+        )
+        .expect("validate published marketplace");
+
+        let codex_path = temp.0.join(".codex");
+        fs::create_dir_all(&codex_path).expect("create target provider");
+        let target_provider = provider::ProviderConfig {
+            name: "codex".to_owned(),
+            path: codex_path,
+        };
+        let installed = super::super::install::install_from_roots(
+            "skill",
+            "hello",
+            &marketplace,
+            &target_provider,
+        )
+        .expect("install published skill into Codex");
+        assert_eq!(
+            fs::read_to_string(installed.join("SKILL.md")).expect("read installed skill"),
+            "# Hello\n"
+        );
+    }
+
+    #[test]
+    fn refuses_to_package_a_sensitive_filename() {
+        let temp = TestDirectory::new();
+        let marketplace = create_marketplace(&temp.0);
+        let provider = create_provider_skill(&temp.0);
+        fs::write(provider.join("skills/hello/.env"), "TOKEN=private\n")
+            .expect("write sensitive file");
+
+        let result = publish_from_roots("skill", "hello", "claude", &provider, &marketplace);
+
+        assert!(result.is_err());
+        assert!(!marketplace.join("skills/hello").exists());
+    }
 }

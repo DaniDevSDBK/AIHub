@@ -10,11 +10,23 @@ pub fn install(
     provider_override: Option<&str>,
     marketplace_override: Option<&str>,
 ) -> io::Result<PathBuf> {
-    let category = category_for(item_type)?;
-    validate_name(name)?;
-
     let marketplace = super::marketplace::resolve_for_publish(marketplace_override)?;
     let marketplace_path = PathBuf::from(marketplace.path);
+    let configured_provider = match provider_override {
+        Some(name) => provider::load_named(name)?,
+        None => provider::load()?,
+    };
+    install_from_roots(item_type, name, &marketplace_path, &configured_provider)
+}
+
+pub(super) fn install_from_roots(
+    item_type: &str,
+    name: &str,
+    marketplace_path: &Path,
+    configured_provider: &provider::ProviderConfig,
+) -> io::Result<PathBuf> {
+    let category = category_for(item_type)?;
+    validate_name(name)?;
 
     let category_path = marketplace_path.join(category);
     let category_metadata = fs::symlink_metadata(&category_path)?;
@@ -38,6 +50,7 @@ pub fn install(
     if package_metadata.file_type().is_symlink() || !package_metadata.is_dir() {
         return Err(invalid_package("package must be a regular directory"));
     }
+    super::safety::inspect_package_tree(&package_path, true)?;
 
     let manifest_path = package_path.join("package.toml");
     let manifest_metadata = fs::symlink_metadata(&manifest_path)?;
@@ -63,10 +76,6 @@ pub fn install(
         return Err(invalid_package("source_type must be 'directory' or 'file'"));
     }
 
-    let configured_provider = match provider_override {
-        Some(name) => provider::load_named(name)?,
-        None => provider::load()?,
-    };
     let manifest_provider = manifest_value(&manifest, "provider")?;
     if !publish::supports_item(&manifest_provider, item_type) {
         return Err(invalid_package(format!(
@@ -106,6 +115,9 @@ pub fn install(
     }
     if item_type == "hook" {
         publish::validate_hook_bundle(&package_content)?;
+    }
+    if item_type == "plugin" {
+        publish::validate_plugin_bundle(&package_content, name)?;
     }
 
     match fs::symlink_metadata(&destination) {
@@ -189,24 +201,17 @@ fn validate_manifest(manifest: &str, item_type: &str, name: &str) -> io::Result<
 }
 
 pub(super) fn manifest_value(manifest: &str, key: &str) -> io::Result<String> {
-    let Some(value) = manifest.lines().find_map(|line| {
-        let (line_key, value) = line.split_once('=')?;
-        (line_key.trim() == key).then(|| value.trim())
-    }) else {
-        return Err(invalid_package(&format!(
-            "package manifest is missing '{key}'"
-        )));
-    };
-
-    let Some(value) = value
-        .strip_prefix('"')
-        .and_then(|value| value.strip_suffix('"'))
-    else {
-        return Err(invalid_package(&format!(
-            "package field '{key}' must be a string"
+    let document = parse_toml(manifest)?;
+    let Some(value) = document.get(key).and_then(toml::Value::as_str) else {
+        return Err(invalid_package(format!(
+            "TOML document is missing string field '{key}'"
         )));
     };
     Ok(value.to_owned())
+}
+
+pub(super) fn parse_toml(document: &str) -> io::Result<toml::Table> {
+    toml::from_str(document).map_err(|error| invalid_package(format!("invalid TOML: {error}")))
 }
 
 fn validate_install_mapping(
@@ -218,6 +223,7 @@ fn validate_install_mapping(
     let expected_skill_path = Path::new("skills").join(name);
     let valid = match item_type {
         "skill" => path == expected_skill_path,
+        "plugin" if source_provider == "claude" => path == expected_skill_path,
         "agent" if source_provider == "claude" => {
             path.components()
                 .next()
@@ -357,4 +363,107 @@ fn copy_item(source: &Path, destination: &Path) -> io::Result<()> {
 
 fn invalid_package(message: impl Into<String>) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message.into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{install_from_roots, provider};
+    use std::fs;
+    use std::path::{Path, PathBuf};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct TestDirectory(PathBuf);
+
+    impl TestDirectory {
+        fn new() -> Self {
+            static NEXT_ID: AtomicUsize = AtomicUsize::new(0);
+            let path = std::env::temp_dir().join(format!(
+                "aihub-install-test-{}-{}",
+                std::process::id(),
+                NEXT_ID.fetch_add(1, Ordering::Relaxed)
+            ));
+            fs::create_dir_all(&path).expect("create test directory");
+            Self(path)
+        }
+    }
+
+    impl Drop for TestDirectory {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn create_skill_package(root: &Path, install_path: &str) {
+        let package = root.join("marketplace/skills/hello");
+        fs::create_dir_all(package.join("content")).expect("create package content");
+        fs::write(
+            package.join("package.toml"),
+            format!(
+                "format_version = 1\nkind = \"skill\"\nname = \"hello\"\nversion = \"0.1.0\"\nprovider = \"codex\"\ninstall_path = \"{install_path}\"\nsource_type = \"directory\"\n"
+            ),
+        )
+        .expect("write package manifest");
+        fs::write(package.join("content/SKILL.md"), "# Hello\n").expect("write skill");
+    }
+
+    fn provider_at(root: &Path) -> provider::ProviderConfig {
+        let path = root.join("provider");
+        fs::create_dir_all(&path).expect("create provider root");
+        provider::ProviderConfig {
+            name: "codex".to_owned(),
+            path,
+        }
+    }
+
+    #[test]
+    fn installs_a_valid_skill_into_the_provider_mapping() {
+        let temp = TestDirectory::new();
+        create_skill_package(&temp.0, "skills/hello");
+        let provider = provider_at(&temp.0);
+
+        let installed =
+            install_from_roots("skill", "hello", &temp.0.join("marketplace"), &provider)
+                .expect("install valid package");
+
+        assert_eq!(
+            installed,
+            fs::canonicalize(&provider.path)
+                .expect("canonical provider path")
+                .join(Path::new("skills").join("hello"))
+        );
+        assert_eq!(
+            fs::read_to_string(installed.join("SKILL.md")).expect("read installed skill"),
+            "# Hello\n"
+        );
+    }
+
+    #[test]
+    fn rejects_a_package_path_that_escapes_the_provider() {
+        let temp = TestDirectory::new();
+        create_skill_package(&temp.0, "../outside");
+        let provider = provider_at(&temp.0);
+
+        let result = install_from_roots("skill", "hello", &temp.0.join("marketplace"), &provider);
+
+        assert!(result.is_err());
+        assert!(!temp.0.join("outside").exists());
+    }
+
+    #[test]
+    fn refuses_to_overwrite_an_existing_install() {
+        let temp = TestDirectory::new();
+        create_skill_package(&temp.0, "skills/hello");
+        let provider = provider_at(&temp.0);
+        let destination = provider.path.join("skills/hello");
+        fs::create_dir_all(&destination).expect("create existing install");
+
+        let result = install_from_roots("skill", "hello", &temp.0.join("marketplace"), &provider);
+
+        assert_eq!(
+            result
+                .expect_err("existing install must be rejected")
+                .kind(),
+            std::io::ErrorKind::AlreadyExists
+        );
+    }
 }

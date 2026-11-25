@@ -6,4 +6,5 @@ pub mod marketplace;
 pub mod provider;
 pub mod publish;
 pub mod repository;
+mod safety;
 pub mod validate;

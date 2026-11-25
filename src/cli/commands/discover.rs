@@ -22,24 +22,33 @@ pub fn discover(
     filter: Option<&str>,
     provider_override: Option<&str>,
     marketplace_override: Option<&str>,
+    update_marketplace: bool,
 ) -> io::Result<()> {
-    if let Some(filter) = filter {
-        if !CATEGORIES.iter().any(|(_, kind)| *kind == filter) {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "resource type must be agent, plugin, skill, or hook",
-            ));
-        }
+    if let Some(filter) = filter
+        && !CATEGORIES.iter().any(|(_, kind)| *kind == filter)
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "resource type must be agent, plugin, skill, or hook",
+        ));
     }
 
     let marketplace = super::marketplace::resolve_for_publish(marketplace_override)?;
     let marketplace_path = PathBuf::from(marketplace.path);
-    super::repository::update_before_discover(&marketplace_path)?;
+    if update_marketplace {
+        super::repository::update_before_discover(&marketplace_path)?;
+    }
 
     let active_provider = match provider_override {
         Some(name) => provider::load_named(name)?,
         None => provider::load()?,
     };
+    if filter == Some("plugin") && active_provider.name != "claude" {
+        return Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "plugin discovery is currently supported only for Claude",
+        ));
+    }
     let provider_path = fs::canonicalize(&active_provider.path)?;
     let mut resources = Vec::new();
 
@@ -129,6 +138,7 @@ pub fn discover(
 }
 
 pub(super) fn read_package(package_path: &Path, expected_kind: &str) -> io::Result<Package> {
+    super::safety::inspect_package_tree(package_path, true)?;
     let manifest_path = package_path.join("package.toml");
     let manifest_metadata = fs::symlink_metadata(&manifest_path)?;
     if manifest_metadata.file_type().is_symlink() || !manifest_metadata.is_file() {
@@ -152,8 +162,12 @@ pub(super) fn read_package(package_path: &Path, expected_kind: &str) -> io::Resu
     if content_metadata.file_type().is_symlink() || !content_metadata.is_dir() {
         return Err(invalid_package("content is not a regular directory"));
     }
+    super::safety::inspect_package_tree(&content_path, true)?;
     if expected_kind == "hook" {
         publish::validate_hook_bundle(&content_path)?;
+    }
+    if expected_kind == "plugin" {
+        publish::validate_plugin_bundle(&content_path, &name)?;
     }
 
     Ok(Package {

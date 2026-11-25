@@ -14,11 +14,14 @@ pub fn print_banner() {
     println!("{}", super::color::blue(&border));
     print_box_line("AI RESOURCE HUB");
     print_box_line("Marketplace: package, publish, discover, install");
-    print_box_line("Providers: Claude + Codex skills/agents/hooks");
+    print_box_line("Claude plugins + Claude/Codex skills, agents, hooks");
     print_box_line("Also: validate marketplaces and configure providers");
     print_box_line("EARLY DEVELOPMENT: commands and package formats may change");
     print_box_line("Use 'aihub --help' for help; run 'aihub' for interactive mode");
-    print_box_line("v0.1.0 | CLI EDITION | DaniDevSDBK");
+    print_box_line(&format!(
+        "v{} | CLI EDITION | DaniDevSDBK",
+        env!("CARGO_PKG_VERSION")
+    ));
     println!("{}", super::color::blue(&border));
 }
 

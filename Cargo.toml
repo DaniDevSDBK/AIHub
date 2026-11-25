@@ -2,10 +2,14 @@
 name = "aihub"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.88"
 description = "Package, publish, discover, and install AI resources across supported providers."
 authors = ["DaniDevSDBK"]
 readme = "README.md"
+license = "PolyForm-Noncommercial-1.0.0"
+repository = "https://github.com/DaniDevSDBK/aihub"
 
 [dependencies]
 serde_json = "1"
 rustyline = "15"
+toml = "1.2"

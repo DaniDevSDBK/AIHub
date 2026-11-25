@@ -177,7 +177,7 @@ pub fn create_private_github_repository(path: &Path, account_url: &str) -> io::R
     let push = git(path, &["push", "--set-upstream", "origin", "HEAD"])?;
     ensure_success(
         &push,
-        "The private GitHub repository was created, but the marketplace could not be pushed",
+        "The private GitHub repository was created, but the marketplace could not be pushed; retry with 'aihub mkt push'",
     )?;
 
     Ok(format!("https://github.com/{full_name}"))
@@ -212,12 +212,8 @@ fn github_owner(account_url: &str) -> io::Result<&str> {
 
 fn marketplace_name(path: &Path) -> io::Result<String> {
     let config = std::fs::read_to_string(path.join(".aihub"))?;
-    config
-        .lines()
-        .find_map(|line| {
-            let (key, value) = line.split_once('=')?;
-            (key.trim() == "name").then(|| value.trim().trim_matches('"').to_owned())
-        })
+    super::install::manifest_value(&config, "name")
+        .ok()
         .filter(|name| !name.is_empty())
         .ok_or_else(|| {
             io::Error::new(
@@ -339,7 +335,7 @@ pub fn publish_package(
     };
     ensure_success(
         &push,
-        "The package was committed locally, but pushing to the remote failed",
+        "The package was committed locally, but pushing to the remote failed; retry with 'aihub mkt push'",
     )?;
     let output = output_text(&push);
     Ok(Some(if output.is_empty() {
@@ -358,6 +354,62 @@ pub fn sync(path: &Path) -> io::Result<String> {
         "Marketplace is up to date.".to_owned()
     } else {
         text
+    })
+}
+
+pub fn push(path: &Path) -> io::Result<String> {
+    ensure_repository(path)?;
+    let remotes = git(path, &["remote"])?;
+    ensure_success(&remotes, "Could not inspect marketplace remotes")?;
+    let remotes_output = output_text(&remotes);
+    let remote_names = remotes_output
+        .lines()
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .collect::<Vec<_>>();
+    if remote_names.is_empty() {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            "this marketplace has no remote; connect one with 'aihub mkt init <name> --remote <url>' or register its repository",
+        ));
+    }
+
+    let upstream = git(
+        path,
+        &[
+            "rev-parse",
+            "--abbrev-ref",
+            "--symbolic-full-name",
+            "@{upstream}",
+        ],
+    )?;
+    let push = if upstream.status.success() {
+        git(path, &["push"])?
+    } else {
+        let remote = if remote_names.contains(&"origin") {
+            "origin"
+        } else if remote_names.len() == 1 {
+            remote_names[0]
+        } else {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!(
+                    "no upstream is configured and multiple remotes exist ({}); configure a Git upstream before pushing",
+                    remote_names.join(", ")
+                ),
+            ));
+        };
+        git(path, &["push", "--set-upstream", remote, "HEAD"])?
+    };
+    ensure_success(
+        &push,
+        "Could not push marketplace commits; check the remote and try 'aihub mkt push' again",
+    )?;
+    let output = output_text(&push);
+    Ok(if output.is_empty() {
+        "Marketplace commits pushed successfully.".to_owned()
+    } else {
+        output
     })
 }
 
@@ -445,7 +497,7 @@ fn ensure_success(output: &Output, action: &str) -> io::Result<()> {
     if output.status.success() {
         Ok(())
     } else {
-        let details = output_text(&output);
+        let details = output_text(output);
         Err(io::Error::other(if details.is_empty() {
             action.to_owned()
         } else {

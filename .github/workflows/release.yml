@@ -1,0 +1,74 @@
+name: Release validation
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-verify:
+    name: Build and verify Windows installer
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: stable
+          components: rustfmt, clippy
+      - name: Install NSIS
+        run: choco install nsis --version=3.12.0 --no-progress -y
+      - name: Verify release tag matches package version
+        shell: pwsh
+        run: |
+          $tagVersion = $env:GITHUB_REF_NAME.TrimStart('v')
+          $manifestVersion = [regex]::Match((Get-Content Cargo.toml -Raw), '^version\s*=\s*"([^"]+)"', 'Multiline').Groups[1].Value
+          if ($tagVersion -ne $manifestVersion) {
+            Write-Error "Release tag $tagVersion does not match Cargo.toml version $manifestVersion"
+            exit 1
+          }
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+      - name: Check compilation
+        run: cargo check --locked
+      - name: Run tests
+        run: cargo test --locked
+      - name: Run Clippy
+        run: cargo clippy --all-targets --all-features -- -D warnings
+      - name: Install cargo-audit
+        run: cargo install --locked --version 0.22.2 cargo-audit
+      - name: Audit dependencies
+        run: cargo audit --deny warnings
+      - name: Build AIHub
+        run: cargo build --release --locked
+      - name: Build installer and checksum
+        shell: pwsh
+        run: |
+          $version = $env:GITHUB_REF_NAME.TrimStart('v')
+          New-Item -ItemType Directory -Force dist | Out-Null
+          & "$env:ProgramFiles(x86)\NSIS\makensis.exe" "/DAPP_VERSION=$version" installer\windows\aihub.nsi
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $installer = (Resolve-Path "dist\aihub-setup-$version.exe").Path
+          $hash = (Get-FileHash -Algorithm SHA256 $installer).Hash.ToLowerInvariant()
+          "$hash  aihub-setup-$version.exe" | Set-Content "$installer.sha256" -Encoding ascii
+      - name: Smoke-test Windows installer and uninstaller
+        shell: pwsh
+        run: |
+          $version = $env:GITHUB_REF_NAME.TrimStart('v')
+          $installer = (Resolve-Path "dist\aihub-setup-$version.exe").Path
+          $installPath = Join-Path $env:RUNNER_TEMP 'AIHub Installer Smoke'
+          & $installer /S "/D=$installPath"
+          if ($LASTEXITCODE -ne 0) { throw "Installer exited with code $LASTEXITCODE" }
+          $executable = Join-Path $installPath 'aihub.exe'
+          if (-not (Test-Path $executable)) { throw 'Installer did not create aihub.exe' }
+          $reportedVersion = & $executable --version
+          if ($reportedVersion -ne "aihub $version") { throw "Unexpected version output: $reportedVersion" }
+          $uninstaller = Join-Path $installPath 'Uninstall.exe'
+          & $uninstaller /S
+          if ($LASTEXITCODE -ne 0) { throw "Uninstaller exited with code $LASTEXITCODE" }
+          if (Test-Path $executable) { throw 'Uninstaller left aihub.exe behind' }
+

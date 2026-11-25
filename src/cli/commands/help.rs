@@ -34,11 +34,19 @@ pub fn show_group(group: &str) {
             println!(
                 "  aihub mkt list | show [name] | register <path-or-url> | use <name> | clear"
             );
-            println!("  aihub mkt publish <skill|agent|hook> <name> [--provider <name>]");
-            println!("  aihub mkt discover [type] [--provider <name>]");
-            println!("  aihub mkt install <type> <name> [--provider <name>]");
-            println!("  Add [marketplace] after the command to override the current marketplace.");
+            println!("  aihub mkt push [marketplace]  Retry pushing committed changes");
+            println!(
+                "  aihub mkt publish [marketplace] <skill|agent|plugin|hook> <name> [--provider <name>]"
+            );
+            println!("  aihub mkt discover [marketplace] [type] [--provider <name>] [--no-pull]");
+            println!("  --no-pull skips the automatic Git update during discover.");
+            println!(
+                "  aihub mkt install [marketplace] <skill|agent|plugin|hook> <name> [--provider <name>]"
+            );
+            println!("  Put a registered marketplace name or path before the type to target it.");
+            println!("  Example: aihub mkt discover team-market skill");
             println!("  aihub mkt validate [path]");
+            println!("  Claude plugins are supported; Codex plugin mapping is not available yet.");
             println!(
                 "Publishing commits and pushes automatically when the marketplace has a remote."
             );
@@ -46,7 +54,10 @@ pub fn show_group(group: &str) {
         "provider" => {
             println!("Provider commands:");
             println!("  aihub provider set <claude|codex> <path>");
-            println!("  aihub provider list | show [name] | use <name> | clear [name]");
+            println!("  aihub provider list");
+            println!("  aihub provider show [name]");
+            println!("  aihub provider use <name>");
+            println!("  aihub provider clear [name]");
         }
         "self" => {
             println!("AIHub CLI commands:");
