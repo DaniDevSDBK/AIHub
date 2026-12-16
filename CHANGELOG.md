@@ -11,13 +11,14 @@ First stable release.
 - Checks that reject unsafe paths, symbolic links, oversized packages, and files that look like credentials. Existing files are never overwritten.
 - A per-user Windows installer.
 
-### Fixed since 0.1.0
+### Changed since 0.1.0
 
 - The Windows executable did not start on a PC without the Visual C++ runtime. The runtime is now built in.
 - The Windows installer could not be built with the documented command or in the CI workflows.
 - `aihub mkt discover --no-pull` failed unless a resource type was also given.
 - Installing into a project that had no `.claude` folder yet failed with a system error.
 - A marketplace cloned from Git failed validation, and could not receive some resource types, when any of its categories was empty.
+- Changed the license from PolyForm Noncommercial to MIT.
 - Updated `serde_json`, `rustix`, and `serde` to versions without known vulnerabilities.
 
 ### Known limits

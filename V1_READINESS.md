@@ -57,7 +57,7 @@ The marketplace checks used the release executable with temporary `APPDATA`, `LO
 
 ### Licenses
 
-The 34 third-party crates in the Windows executable are used under MIT or BSL-1.0. Their notices are in `THIRD_PARTY_LICENSES.txt`, which the installer includes. Regenerate that file when dependencies change.
+AIHub itself uses the MIT License. The 34 third-party crates in the Windows executable are used under MIT or BSL-1.0. Their notices are in `THIRD_PARTY_LICENSES.txt`, which the installer includes. Regenerate that file when dependencies change.
 
 ## Accepted limits
 
@@ -65,7 +65,6 @@ Codex plugins are out of scope, hooks require manual registration, and there is 
 
 ## Open items
 
-- Choose the project's license before making the repository public.
 - Confirm that CI passes after the push. This covers Linux, Rust 1.88, and the corrected installer jobs, none of which ran locally.
 - Creating a private GitHub repository from AIHub (`mkt init <name> <GitHub-profile-url>`) was not exercised: it needs GitHub CLI and would create a real repository.
 

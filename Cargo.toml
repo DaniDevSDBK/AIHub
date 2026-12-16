@@ -6,7 +6,7 @@ rust-version = "1.88"
 description = "Package, publish, discover, and install AI resources across supported providers."
 authors = ["DaniDevSDBK"]
 readme = "README.md"
-license = "PolyForm-Noncommercial-1.0.0"
+license = "MIT"
 repository = "https://github.com/DaniDevSDBK/aihub"
 
 [dependencies]

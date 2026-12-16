@@ -100,4 +100,4 @@ AIHub es una herramienta de línea de comandos, escrita en Rust, para compartir 
 
 ## License
 
-AIHub is source-available under the [PolyForm Noncommercial License 1.0.0](LICENSE), which does not allow commercial use. Third-party components keep their own licenses, listed in [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt).
+AIHub is released under the [MIT License](LICENSE). Third-party components keep their own licenses, listed in [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt).
