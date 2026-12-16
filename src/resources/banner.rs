@@ -16,7 +16,6 @@ pub fn print_banner() {
     print_box_line("Marketplace: package, publish, discover, install");
     print_box_line("Claude plugins + Claude/Codex skills, agents, hooks");
     print_box_line("Also: validate marketplaces and configure providers");
-    print_box_line("EARLY DEVELOPMENT: commands and package formats may change");
     print_box_line("Use 'aihub --help' for help; run 'aihub' for interactive mode");
     print_box_line(&format!(
         "v{} | CLI EDITION | DaniDevSDBK",

@@ -1,6 +1,6 @@
 [package]
 name = "aihub"
-version = "0.1.0"
+version = "1.0.0"
 edition = "2024"
 rust-version = "1.88"
 description = "Package, publish, discover, and install AI resources across supported providers."
