@@ -29,7 +29,16 @@ pub(super) fn install_from_roots(
     validate_name(name)?;
 
     let category_path = marketplace_path.join(category);
-    let category_metadata = fs::symlink_metadata(&category_path)?;
+    let category_metadata = fs::symlink_metadata(&category_path).map_err(|error| {
+        if error.kind() == io::ErrorKind::NotFound {
+            io::Error::new(
+                io::ErrorKind::NotFound,
+                format!("package '{name}' was not found in '{category}'"),
+            )
+        } else {
+            error
+        }
+    })?;
     if category_metadata.file_type().is_symlink() || !category_metadata.is_dir() {
         return Err(invalid_package(
             "marketplace category must be a regular directory",
@@ -291,6 +300,10 @@ fn create_safe_directories(root: &Path, directory: &Path) -> io::Result<()> {
     let relative = directory
         .strip_prefix(root)
         .map_err(|_| invalid_package("install destination escapes the provider directory"))?;
+    // A project folder may not have its `.claude` directory yet.
+    if !root.exists() {
+        fs::create_dir(root)?;
+    }
     let mut current = root.to_path_buf();
     for component in relative.components() {
         current.push(component.as_os_str());

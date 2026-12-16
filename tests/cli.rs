@@ -176,3 +176,97 @@ fn local_publish_discover_and_install_flow_works_across_providers() {
         String::from_utf8_lossy(&discover_installed.stdout).contains("[installed] skill hello")
     );
 }
+
+fn assert_success(output: &Output) {
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+fn set_claude(provider_root: &Path, temp: &TestDirectory) {
+    let path = provider_root.to_str().expect("UTF-8 provider path");
+    assert_success(&run_aihub(
+        &["provider", "set", "claude", path],
+        &temp.0,
+        &temp.0,
+    ));
+}
+
+fn create_hello_skill(provider_root: &Path) {
+    let skill = provider_root.join("skills/hello");
+    fs::create_dir_all(&skill).expect("create source skill");
+    fs::write(skill.join("SKILL.md"), "# Hello\n").expect("write source skill");
+}
+
+#[test]
+fn no_pull_is_accepted_without_a_resource_type() {
+    let temp = TestDirectory::new();
+    let provider_root = temp.0.join("claude");
+    create_hello_skill(&provider_root);
+    assert_success(&run_aihub(&["mkt", "init", "market"], &temp.0, &temp.0));
+    set_claude(&provider_root, &temp);
+
+    for arguments in [
+        &["mkt", "discover", "--no-pull"][..],
+        &[
+            "mkt",
+            "discover",
+            "market",
+            "--no-pull",
+            "--provider",
+            "claude",
+        ][..],
+    ] {
+        assert_success(&run_aihub(arguments, &temp.0, &temp.0));
+    }
+}
+
+#[test]
+fn install_creates_the_claude_directory_of_a_new_project() {
+    let temp = TestDirectory::new();
+    let source = temp.0.join("source");
+    let project = temp.0.join("project");
+    create_hello_skill(&source);
+    fs::create_dir_all(&project).expect("create project");
+    assert_success(&run_aihub(&["mkt", "init", "market"], &temp.0, &temp.0));
+    set_claude(&source, &temp);
+    assert_success(&run_aihub(
+        &["mkt", "publish", "skill", "hello"],
+        &temp.0,
+        &temp.0,
+    ));
+
+    set_claude(&project, &temp);
+    assert_success(&run_aihub(
+        &["mkt", "install", "skill", "hello"],
+        &temp.0,
+        &temp.0,
+    ));
+
+    assert!(project.join(".claude/skills/hello/SKILL.md").is_file());
+}
+
+#[test]
+fn marketplace_works_without_its_empty_category_directories() {
+    let temp = TestDirectory::new();
+    let provider_root = temp.0.join("claude");
+    let marketplace = temp.0.join("market");
+    create_hello_skill(&provider_root);
+    assert_success(&run_aihub(&["mkt", "init", "market"], &temp.0, &temp.0));
+    set_claude(&provider_root, &temp);
+    for category in ["agents", "plugins", "skills", "hooks"] {
+        fs::remove_dir(marketplace.join(category)).expect("remove empty category");
+    }
+
+    assert_success(&run_aihub(&["mkt", "validate"], &marketplace, &temp.0));
+    let missing = run_aihub(&["mkt", "install", "hook", "nope"], &marketplace, &temp.0);
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("package 'nope' was not found"));
+    assert_success(&run_aihub(
+        &["mkt", "publish", "skill", "hello"],
+        &marketplace,
+        &temp.0,
+    ));
+    assert_success(&run_aihub(&["mkt", "validate"], &marketplace, &temp.0));
+}

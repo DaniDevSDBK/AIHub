@@ -727,7 +727,7 @@ pub fn discover_command(args: &[String]) -> ExitCode {
     };
     let mut next_position = if marketplace_name.is_some() { 3 } else { 2 };
     let filter = match args.get(next_position).map(String::as_str) {
-        Some("--provider") | None => None,
+        Some("--provider" | "--no-pull") | None => None,
         Some(kind) => {
             next_position += 1;
             Some(kind)

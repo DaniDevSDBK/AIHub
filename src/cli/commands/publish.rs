@@ -47,6 +47,12 @@ fn publish_from_roots(
     let marketplace_path = fs::canonicalize(marketplace_root)?;
 
     let category_path = marketplace_path.join(category);
+    // Git does not keep empty directories, so a cloned marketplace may lack some categories.
+    if let Err(error) = fs::create_dir(&category_path)
+        && error.kind() != io::ErrorKind::AlreadyExists
+    {
+        return Err(error);
+    }
     let category_metadata = fs::symlink_metadata(&category_path)?;
     if category_metadata.file_type().is_symlink() || !category_metadata.is_dir() {
         return Err(io::Error::new(

@@ -57,10 +57,8 @@ pub fn validate(path: &str) -> io::Result<()> {
                 issues.push(format!("'{folder}' must be a regular directory"));
                 continue;
             }
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                issues.push(format!("required directory '{folder}' is missing"));
-                continue;
-            }
+            // Git does not keep empty directories, so an absent category is an empty one.
+            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
             Err(error) => return Err(error),
         };
         for entry in fs::read_dir(&category_path)? {
