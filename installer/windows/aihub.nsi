@@ -1,3 +1,4 @@
+; makensis resolves relative paths from the directory of this script.
 Unicode true
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
@@ -5,7 +6,7 @@ Unicode true
 
 !define APP_NAME "AIHub"
 !ifndef APP_VERSION
-  !define APP_VERSION "0.1.0"
+  !define APP_VERSION "1.0.0"
 !endif
 !define APP_PUBLISHER "DaniDevSDBK"
 !define APP_REG_KEY "Software\DaniDevSDBK\AIHub"
@@ -13,7 +14,7 @@ Unicode true
 
 Name "${APP_NAME}"
 Caption "${APP_NAME} Setup"
-OutFile "dist\aihub-setup-${APP_VERSION}.exe"
+OutFile "..\..\dist\aihub-setup-${APP_VERSION}.exe"
 InstallDir "$LOCALAPPDATA\Programs\AIHub"
 InstallDirRegKey HKCU "${APP_REG_KEY}" "InstallDir"
 RequestExecutionLevel user
@@ -31,9 +32,10 @@ ShowUnInstDetails show
 
 Section "AIHub" SecAIHub
   SetOutPath "$INSTDIR"
-  File "target\release\aihub.exe"
-  File /oname=Update-UserPath.ps1 "installer\windows\Update-UserPath.ps1"
-  File "LICENSE"
+  File "..\..\target\release\aihub.exe"
+  File "Update-UserPath.ps1"
+  File "..\..\LICENSE"
+  File "..\..\THIRD_PARTY_LICENSES.txt"
 
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   WriteRegStr HKCU "${APP_REG_KEY}" "InstallDir" "$INSTDIR"
@@ -67,6 +69,7 @@ Section "Uninstall"
   Delete "$INSTDIR\aihub.exe"
   Delete "$INSTDIR\Update-UserPath.ps1"
   Delete "$INSTDIR\LICENSE"
+  Delete "$INSTDIR\THIRD_PARTY_LICENSES.txt"
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"
 SectionEnd
