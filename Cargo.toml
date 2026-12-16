@@ -11,5 +11,5 @@ repository = "https://github.com/DaniDevSDBK/aihub"
 
 [dependencies]
 serde_json = "1"
-rustyline = "15"
+rustyline = "19"
 toml = "1.2"
